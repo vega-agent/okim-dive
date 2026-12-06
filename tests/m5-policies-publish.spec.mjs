@@ -1,10 +1,12 @@
-import { test, expect } from '@playwright/test';
+import { scheduledTripTest } from './support/scheduled-trip.mjs'
+import { expect } from '@playwright/test';
 import { config } from 'dotenv';
 import { neon } from '@neondatabase/serverless';
 import { createHash, randomUUID } from 'node:crypto';
 
 config({ path: '.env.local' });
 const sql = neon(process.env.DATABASE_URL);
+const test = scheduledTripTest(sql);
 let actionId = null;
 
 async function login(page, email) {
@@ -25,7 +27,7 @@ async function publish(page, fields) {
   return page.request.post('/portal/policies/refund', { headers: { Origin: 'http://localhost:3100' }, multipart: { [`$ACTION_ID_${actionId}`]: '', ...fields } });
 }
 
-test('M5 policy publishing: bilingual gate, immutable N+1, live for new bookings, audit, snapshot preserved', async ({ page, browser }) => {
+test('M5 policy publishing: bilingual gate, immutable N+1, live for new bookings, audit, snapshot preserved', async ({ page, browser, tripSlug }) => {
   const instructor = process.env.AUTH_INSTRUCTOR_EMAILS.split(',')[0].trim();
   await login(page, instructor);
   const prefix = `policy-${randomUUID()}`;
@@ -52,7 +54,7 @@ test('M5 policy publishing: bilingual gate, immutable N+1, live for new bookings
     // Live immediately for NEW bookings: the wizard renders the latest version.
     // Anonymous context — the instructor session would land on the setup card.
     const anon = await browser.newContext();
-    const bookHtml = await (await anon.request.get('/book/tioman-reef-weekend')).text();
+    const bookHtml = await (await anon.request.get('/book/'+tripSlug)).text();
     await anon.close();
     expect(bookHtml).toContain(bodyEn);
 

@@ -248,7 +248,7 @@ test('M6 My Okim: empty states, past-trip cap, browsing-language locale, toggle 
       const help = page.locator('#my-panel-points .portal-help-toggle');
       await help.click();
       await expect(page.locator('#rewards-help')).toBeVisible();
-      await expect(page.locator('#rewards-help')).toContainText(lang === 'en' ? '1 point per RM1' : '每 RM1 得 1 分');
+      await expect(page.locator('#rewards-help')).toContainText(lang === 'en' ? /1 point for every RM\d/ : /每满 RM\d/);
       await help.click();
       await expect(page.locator('#rewards-help')).toBeHidden();
       const measurements = await page.evaluate(() => ({

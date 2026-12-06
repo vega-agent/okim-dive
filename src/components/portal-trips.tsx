@@ -11,6 +11,7 @@ import { useLocale } from '@/lib/use-locale'
 import { createTrip, duplicateTrip, cancelTrip } from '@/lib/trip-actions'
 import { completeTrip } from '@/lib/seamless-actions'
 import { bookingRevisionList } from '@/lib/payment-schedule'
+import type { SalesMode } from '@/lib/trip-sales'
 import { tripDisplayState } from '@/lib/trip-display'
 import FinancialActionForm from './financial-action-form'
 import PortalDialog from '@/components/portal-dialog'
@@ -19,6 +20,7 @@ import IconAction, { icons } from '@/components/icon-action'
 export type PortalTrip = {
   id: string
   slug: string
+  salesMode: SalesMode
   status: string
   published: boolean
   sample: boolean
@@ -74,7 +76,7 @@ export default function PortalTrips({ trips, manifest, renderBooking }: {
 
   const tripCard = (trip: PortalTrip) => {
     const state = tripDisplayState(trip, trip.consumed, trip.capacity)
-    const completable = ended(trip) && trip.bookingCount > 0 && !['draft','cancelled','completed'].includes(trip.status)
+    const completable = trip.salesMode !== 'on_demand' && ended(trip) && trip.bookingCount > 0 && !['draft','cancelled','completed'].includes(trip.status)
     const rows = manifest.filter(b => b.productId === trip.id)
     const unresolved = rows.some(b => ['awaiting_deposit', 'payment_claimed', 'deposit_verified', 'confirmed'].includes(b.status) &&
       (b.summary?.outstandingMinor !== 0 || b.pendingChange))
@@ -99,7 +101,7 @@ export default function PortalTrips({ trips, manifest, renderBooking }: {
           <button className="btn btn-secondary">{t('Duplicate', '复制')}</button>
         </form>
         {completable && <button type="button" className="btn btn-primary" disabled={unresolved} onClick={() => setClosing(trip)}>{t('Close trip', '结束行程')}</button>}
-        {trip.status !== 'cancelled' && <IconAction danger tip={t('Cancel trip', '取消行程')} onClick={() => setCancelId(trip.id)}>{icons.cancel}</IconAction>}
+        {trip.salesMode !== 'on_demand' && trip.status !== 'cancelled' && <IconAction danger tip={t('Cancel trip', '取消行程')} onClick={() => setCancelId(trip.id)}>{icons.cancel}</IconAction>}
       </div>
       {completable && unresolved && <p className="portal-hint">{t('Settle outstanding payments and confirm date changes before closing this trip.', '请先结清待付款项并确认改期选择，然后结束行程。')}</p>}
       {rows.length > 0 && <details className="portal-trip-manifest">

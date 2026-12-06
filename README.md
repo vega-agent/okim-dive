@@ -1,153 +1,70 @@
-# Okim Dive - Scuba Diving Website
+# Okim Dive
 
-A multi-page website for Okim Dive, a freelance dive instructor and trip planner based in Tioman, Malaysia.
+Bilingual dive website and booking application for Iris’s Okim Dive business. The application uses Next.js 14 App Router, React, TypeScript, Neon Postgres with Drizzle, Auth.js email sign-in, and Resend. Payments happen externally; Iris records and verifies them in the instructor portal.
 
-## Project Structure
+## Start here
 
-```
-okim-dive/
-├── pages/
-│   ├── index.html
-│   ├── about.html
-│   ├── courses.html
-│   ├── trips.html
-│   ├── gallery.html
-│   └── contact.html
-├── styles/
-│   ├── styles.css
-│   └── redesign.css
-├── scripts/
-│   ├── verify-static.mjs
-│   └── site/
-│       ├── site-i18n.js
-│       ├── site-motion.js
-│       └── trips-data.js
-├── assets/
-│   └── watercolor/     # Folder for watercolor design elements
-│       ├── backgrounds/
-│       ├── hero-banners/
-│       ├── decorative/
-│       ├── frames/
-│       ├── dividers/
-│       ├── icons/
-│       ├── corners/
-│       └── overlays/
-├── docs/
-│   ├── design/
-│   │   ├── PRD.md
-│   │   ├── DESIGN-SYSTEM.md
-│   │   ├── BRAND-GUIDE.md
-│   │   ├── OKIM-DIVE-VIBE.md
-│   │   ├── CONTENT-REVIEW-CHECKLIST.md
-│   │   └── WATERCOLOR-DESIGN-ELEMENTS.md
-│   └── reports/
-│       └── PHASE-4-QA-REPORT.md
+- [Current status and outstanding work](docs/STATUS.md)
+- [Agent rules](AGENTS.md) and [implementation checklist](CLAUDE.md)
+- [MVP specification and decision history](docs/design/MVP-SPEC.md)
+- [Design system](docs/design/DESIGN-SYSTEM.md), [brand guide](docs/design/BRAND-GUIDE.md), and [content direction](docs/design/OKIM-DIVE-VIBE.md)
+
+## Application map
+
+| Location | Purpose |
+|---|---|
+| `app/(site)/` | Public pages, booking, My Okim, instructor portal, invoices and receipts |
+| `app/api/` | Auth.js and protected hold-sweep endpoint |
+| `src/components/` | Shared public, diver and instructor UI |
+| `src/lib/` | Server actions, booking/payment rules, translations and email |
+| `src/db/` | Drizzle schema, HTTP reads and transactional connection |
+| `styles/`, `public/assets/` | Shared visual system and served assets |
+| `tests/` | Playwright public-page and database-mutating scenarios |
+| `scripts/` | Seed, maintenance and historical static verification tools |
+| `legacy-static/`, `data/trips/` | Historical site and trip seed material, not the live application |
+| `docs/plans/` | Pending designs; approval status is stated in each document |
+
+Public routes include `/`, `/about`, `/courses`, `/trips`, `/trips/[slug]`, `/gallery`, `/contact`, and policy pages. `/book` redirects to the trip list. At `/book/[tripSlug]`, a diver can reserve a scheduled overseas departure as a guest or sign in as a member. Eligible guests later verify their booking email in `/myokim` to claim points. `/portal` and its trip/policy editors require instructor access. Invoice and receipt routes require authorization.
+
+## Local development
+
+Use the existing `.env.local` in an established checkout. For a fresh checkout, copy `.env.example` to `.env.local` and configure credentials privately. Never commit credentials or runtime payment instructions. DB-backed routes require a configured database; this repository does not provision an isolated database automatically.
+
+```sh
+npm ci
+AUTH_URL=http://localhost:3100 OKIM_DISABLE_EMAILS=1 npm run dev -- -p 3100
 ```
 
-## Pages
+Port 3100 is the shared owner-review preview. Check for an existing server before starting or rebuilding it. `AUTH_URL` and the browser hostname must agree. The suppression flag works only with a localhost/127.0.0.1 `AUTH_URL`; it suppresses outgoing mail and hold sweeps, but does **not** make database writes safe or isolated.
 
-### Homepage (index.html)
-- Hero section with underwater ocean background
-- Welcome introduction with feature cards
-- Quick links to courses, trips, gallery, and contact
-- Responsive navigation
+For a production preview, run `npm run build` followed by `npm run start -- -p 3100` with the same environment, only in a coordinated quiet window. An isolated build directory prevents `.next` collisions; it still shares the configured database unless explicitly configured otherwise.
 
-### About Us (about.html)
-- Meet Iris section with instructor profile
-- Our story and mission
-- Why choose us with 6 key benefits
+## Overseas guest rehearsal
 
-### Courses (courses.html)
-- 6 dive courses (Open Water to Discover Scuba)
-- Course details with duration, depth, prerequisites
-- How it works process
-- FAQ section
+Iris uses **Record payment** for the deposit and subsequent transfers. Each guest payment or refund queues a receipt to Iris for forwarding. After the trip ends and the balance is settled, **Mark completed** queues the invoice to Iris and, for an eligible guest, a targeted invitation to the booking email. Iris can inspect the messages and resend from **Portal → Trips → All bookings → Past → Guest emails**. The verification deadline is one calendar month from individual completion in Malaysia time, inclusive.
 
-### Trips (trips.html)
-- Local dive sites (Tioman, Perhentian, Redang)
-- International destinations (Sipadan, Raja Ampat, Similan, Maldives)
-- What's included in trips
-- Trip planning information
+Use the guarded disposable PostgreSQL 17 database `okim_tioman_rehearsal` on loopback port 55433. A fresh rehearsal starts with the [staged-payment baseline and Tioman booking and sales-mode migrations](docs/reports/TIOMAN-PLAN-1-LOCAL.md#reproducing-the-local-checks), followed by the [finance](src/db/migrations/20261203_tioman_finance.sql), [rewards](src/db/migrations/20261203_tioman_rewards.sql) and [overseas guest](src/db/migrations/20261206_overseas_guests.sql) migrations, in that order. Apply each once to the disposable target.
 
-### Gallery (gallery.html)
-- Masonry-style photo grid
-- 12 image placeholders ready for watercolor assets
-- Photo categories section
-- Call-to-action to start diving
+From the repository root, run these checks sequentially with the local database running. The rehearsal supplies a synthetic forwarding mailbox and activation setting. The browser harness uses an isolated build, selects an ephemeral port and suppresses outgoing email. It leaves port 3100 available for Iris.
 
-### Contact (contact.html)
-- Contact methods (WhatsApp, Instagram, Facebook, XiaoHongShu)
-- Contact form with interest selection
-- FAQ section
-- Location and transport information
-
-## Design Theme — Approved Direction
-
-- **Style**: Continuous underwater editorial / dive journal
-- **Composition**: Distinct hero followed by one continuous underwater canvas; surface light at the top, open mid-sea content, seabed only at the final content section
-- **Palette**: Light watercolor ocean blues, seafoam, warm paper, sand, and restrained coral accents
-- **Typography**: Fraunces for expressive English display headings, Lato for readable body/UI copy; Simplified Chinese uses Noto Serif SC for editorial headings and Noto Sans SC for body/UI
-- **Surfaces**: Light editorial reading surfaces only where required for contrast; no dark glass panels
-- **Imagery**: Photography-led, with generated watercolor artwork used only as atmosphere or illustration and never labeled as verified Okim Dive photography
-- **Layout**: Generous whitespace, clear hierarchy, restrained borders, occasional asymmetry, and fewer stronger content groupings instead of repetitive card grids
-- **Interaction**: Lightweight native CSS/JavaScript, accessible focus states, keyboard-friendly navigation, mobile touch targets, and reduced-motion support
-
-Future pages must extend this visual system rather than introduce a new page-specific theme.
-
-## Current Status
-
-✅ Multi-page structure created  
-✅ Responsive CSS with mobile support  
-✅ All navigation links working  
-✅ Placeholder sections for content
-✅ Courses visual journey proof-of-concept with inline SVG icons
-✅ Shared progressive-reveal motion with reduced-motion fallback
-
-## Next Steps
-
-1. Generate watercolor design elements using prompts in `docs/design/WATERCOLOR-DESIGN-ELEMENTS.md`
-2. Replace placeholder images with actual watercolor assets
-3. Add real photography from Iris's Instagram/Facebook
-4. Update contact form to connect to backend service
-5. Deploy to hosting platform
-
-## Development
-
-To view locally:
-```bash
-# Open any HTML file in browser, or use a local server:
-python3 -m http.server 8000
-# Then visit http://localhost:8000
+```sh
+./node_modules/.bin/playwright test -c playwright.payment-unit.config.mjs
+./node_modules/.bin/tsx --test --test-concurrency=1 tests/financial-workflow-db/overseas-guest-claims.cjs tests/financial-workflow-db/tioman-sales-mode.cjs
+TIOMAN_BROWSER_BUILD=1 ./node_modules/.bin/playwright test -c playwright.tioman.config.mjs overseas-guest.spec.ts public-booking.spec.ts rewards.spec.ts --grep 'individual points|ordinary departure|Tioman graduate redemption en 390'
 ```
 
-## Deployment
+The forwarding mailbox, reward activation setting and recorded local results are documented in [project status](docs/STATUS.md#overseas-guest-booking).
 
-Ready to deploy to:
-- Vercel (recommended)
-- Netlify
-- GitHub Pages
-- Any static hosting service
+## Validation and service limits
 
-## Color Palette
+For local static checks:
 
-```css
---ocean-deep: #0a2342;
---ocean-mid: #1b4965;
---ocean-light: #5fa8d3;
---ocean-surface: #bee9e8;
---ocean-foam: #cae9ff;
---coral: #ff6b6b;
---sand: #f4e4c1;
+```sh
+npm run lint
+npx tsc --noEmit --incremental false
+git diff --check
 ```
 
-## Contact
+Build and rendered EN/CN desktop/mobile checks are required for application changes. `npm run test:ui` runs Playwright, including shared-database mutations; it is **not** a harmless smoke command. Full-suite execution requires Jeff’s go-ahead, a quiet window and one runner. Use targeted tests, token-insert sign-in, suppressed sends and fixture cleanup under the rules in [AGENTS.md](AGENTS.md). Do not invoke seed/reset scripts or `db:push` as routine setup.
 
-- **Instructor**: Iris
-- **Location**: Tioman Island, Malaysia
-- **Instagram**: [@okim_dive](https://www.instagram.com/okim_dive)
-- **Facebook**: [OKIM Dive](https://www.facebook.com/people/OKIM-Dive/61578882252925/)
-- **小红书**: [Profile](https://xhslink.cn/m/9TfIoxN1yFp)
-
----
-
-Built with 🤿 for Okim Dive
+Commit, push, merge and deployment require Jeff’s explicit authorization. Historical screenshots and passing-test reports do not establish current release readiness.

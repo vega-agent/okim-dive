@@ -8,6 +8,8 @@
 // the global toggle persists the choice through setCustomerLocale (emails).
 import AccountHeading from './account-heading'
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { kindLabels } from '@/lib/tioman-options'
+import type { TiomanKind } from '@/db/schema'
 import { useLocale, pick, type Locale } from '@/lib/use-locale'
 import { setCustomerLocale } from '@/lib/booking-actions'
 import DiverProfile from '@/components/diver-profile'
@@ -32,11 +34,12 @@ type Booking = {
   receipts: Receipt[]
   messages: BookingMessage[]
 }
-type LedgerEntry = { id: string; type: string; points: number; rmAmount: string | null; rateSnapshot: string | null; bookingId: string | null; expiresAt: string | null; createdAt: string }
+type LedgerEntry = { tiomanKind: TiomanKind | null; id: string; type: string; points: number; rmAmount: string | null; rateSnapshot: string | null; bookingId: string | null; expiresAt: string | null; createdAt: string }
 type Data = {
   customer: { id: string; name: string; email: string; phone: string | null; diverProfile: Record<string, unknown> | null }
   totalPoints: number
   availablePoints: number
+  earnRmPerPoint: number
   bookings: Booking[]
   ledger: LedgerEntry[]
 }
@@ -200,7 +203,7 @@ export default function MyOkimView({ data }: { data: Data }) {
   useEffect(() => { if (window.location.hash === '#profile') setTab('profile') }, [])
   const t = (en: string, zh: string) => locale === 'zh' ? zh : en
   const money = (currency: string, amount: string) => `${currency} ${Number(amount).toFixed(2)}`
-  const date = (iso: string) => new Date(iso).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  const date = (iso: string) => new Date(iso).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kuala_Lumpur' })
   const badge = (text: string, tn: Tone) => <span className={`status-badge tone-${tn}`}>{text}</span>
   const tripName = (b: Booking) => b.trip ? pick(locale, b.trip.titleEn, b.trip.titleZh) : b.id
   const tripDates = (b: Booking) => b.trip ? pick(locale, b.trip.travelDatesEn, b.trip.travelDatesZh) : null
@@ -302,10 +305,10 @@ export default function MyOkimView({ data }: { data: Data }) {
         <CardHelp id="rewards-help" label={t('Help: My Rewards', '帮助：我的积分')}>
           <p>{t('How Okim Points work:', 'Okim 积分规则：')}</p>
           <ol>
-            <li>{t('Points are awarded once when Iris completes your individual booking: 1 point per RM1 of net verified cash, using payment rate snapshots. Payments alone earn nothing.', 'Iris 确认你的个人预订完成后，按净核实现金付款一次性发放积分：每 RM1 得 1 分，使用付款汇率快照。付款本身不获积分。')}</li>
-            <li>{t('New awards are immediately usable and expire 12 calendar months from individual completion. Legacy entries retain their original rules and expiry.', '新积分发放后即可使用，自个人预订完成日起 12 个日历月后过期。旧记录保留原规则及到期日。')}</li>
-            <li>{t('Ask Iris to apply available points before your first payment. The discount reduces the final stage, up to 20% of the original price.', '首次付款前可请 Iris 使用可用积分抵扣尾款，抵扣上限为行程原价的 20%。')}</li>
-            <li>{t('Refunds reverse the related points; the history below is append-only, so corrections appear as reversal entries.', '退款会冲正相关积分；下方明细只增不改，更正以冲正记录呈现。')}</li>
+            <li>{t(`For activities that earn points on spending, the current rate is 1 point for every RM${data.earnRmPerPoint}. When Iris records your completion, each payment earns separately after refunds, using its recorded exchange rate.`, `按消费金额累积积分的活动，目前每满 RM${data.earnRmPerPoint} 可获 1 积分。Iris 确认你完成活动后，每笔付款会扣除退款，再按该笔付款的汇率单独计算积分。`)}</li>
+            <li>{t('Check the expiry date on each award in your points history.', '每笔积分的到期日可在下方明细中查看。')}</li>
+            <li>{t('For a scheduled overseas trip, ask Iris to apply available points before your first payment. She can confirm the discount on your final instalment.', '预订海外定期行程时，可在首次付款前请 Iris 确认可用积分能抵扣多少尾款。')}</li>
+            <li>{t('When a refund reduces points earned on spending, the adjustment appears in your points history.', '若退款使消费所得积分减少，调整记录会显示在积分明细中。')}</li>
           </ol>
         </CardHelp>
       </div>
@@ -330,7 +333,7 @@ export default function MyOkimView({ data }: { data: Data }) {
           <th>{t('Points', '积分')}</th>
           <th>{t('RM amount', 'RM 金额')}</th>
           <th>{t('Rate snapshot', '汇率快照')}</th>
-          <th>{t('Booking', '预订')}</th>
+          <th>{t('Booking or activity', '预订或活动')}</th>
         </tr></thead>
         <tbody>{data.ledger.map(e => <tr key={e.id}>
           <td data-label={t('Date', '日期')}>
@@ -343,7 +346,7 @@ export default function MyOkimView({ data }: { data: Data }) {
           <td data-label={t('Points', '积分')}>{e.points > 0 ? `+${e.points}` : e.points}</td>
           <td data-label={t('RM amount', 'RM 金额')}>{e.rmAmount != null ? `RM ${Number(e.rmAmount).toFixed(2)}` : '—'}</td>
           <td data-label={t('Rate snapshot', '汇率快照')}>{e.rateSnapshot ?? '—'}</td>
-          <td data-label={t('Booking', '预订')}>{e.bookingId ?? '—'}</td>
+          <td data-label={t('Booking or activity', '预订或活动')}>{e.bookingId ?? (e.tiomanKind ? t('Tioman', '刁曼岛') + ' · ' + t(...kindLabels[e.tiomanKind]) : '—')}</td>
         </tr>)}</tbody>
       </table>}
     </section>

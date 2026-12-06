@@ -36,6 +36,7 @@ test('completion uses source cash rates and preserves legacy expiry; correction 
   }
 
   const conn = await pool.connect()
+  let originalRules
   try {
     replace('../src/db/index.ts', { db, transactionDb: db })
     replace('../src/auth.ts', { auth: async () => ({ user: { id: run, role: 'instructor' } }) })
@@ -45,6 +46,10 @@ test('completion uses source cash rates and preserves legacy expiry; correction 
     }
     const { completeBooking, refundPayment } = require('../src/lib/portal-actions.ts')
     await conn.query('BEGIN')
+    const { rows } = await conn.query("SELECT value FROM settings WHERE key='points_rules' FOR UPDATE")
+    originalRules = rows
+    await conn.query(`INSERT INTO settings(key,value) VALUES ('points_rules','{"earnRmPerPoint":3}')
+      ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`)
     await conn.query('INSERT INTO customers(id,name,email) VALUES($1,$1,$2)', [run, run + '@example.com'])
     await conn.query(`INSERT INTO trips(id,slug,status,title_en,title_zh,price_amount,deposit_value,travel_start,travel_end,rm_rate)
       VALUES($1,$1,'completed','Test','Test',140,80,'2026-02-01','2026-02-07',9)`, [run])
@@ -89,13 +94,14 @@ test('completion uses source cash rates and preserves legacy expiry; correction 
     const { rows: earned } = await reward(mixed)
     expect(earned).toHaveLength(1)
     const [award] = earned
-    expect(award).toMatchObject({ points: 220, rm_amount: '220.00' })
+    expect(award).toMatchObject({ points: 73, rm_amount: '220.00', rule_snapshot: { earnRmPerPoint: 3 } })
     expect(award.rule_snapshot.allocations.map(a => [a.rateSnapshot, a.cashCents, a.points])).toEqual([
-      ['1.5000', 8000, 120], ['2.0000', 5000, 100],
+      ['1.5000', 8000, 40], ['2.0000', 5000, 33],
     ])
     const expiry = new Date(completed.completed_at)
     expiry.setUTCFullYear(expiry.getUTCFullYear() + 1)
     expect(award.expires_at).toEqual(expiry)
+    await conn.query(`UPDATE settings SET value='{"earnRmPerPoint":8}' WHERE key='points_rules'`)
 
     const { rows: historicalBefore } = await reward(historical)
     expect(historicalBefore).toHaveLength(1)
@@ -103,6 +109,12 @@ test('completion uses source cash rates and preserves legacy expiry; correction 
     const { rows: preserved } = await reward(historical)
     expect(preserved).toEqual(historicalBefore)
     expect((await conn.query("SELECT count(*)::int n FROM audit_log WHERE entity_id=$1 AND action='legacy_points_retained'", [historical])).rows[0].n).toBe(1)
+    await refundPayment(form({
+      bookingId: historical, paymentId: historical + '-a', amount: '0.50', paidOn: '2026-11-22', expectedRevision: 1,
+      reason: 'Synthetic legacy correction', operationKey: randomUUID(),
+    }))
+    // The old per-payment lot used a proportional correction, so half a point rounds down.
+    expect((await conn.query("SELECT points FROM points_ledger WHERE booking_id=$1 AND type='reversed'", [historical])).rows).toEqual([])
     await expect(complete(badHistory)).rejects.toThrow(/reconciliation required/)
     expect((await conn.query('SELECT status FROM bookings WHERE id=$1', [badHistory])).rows[0].status).toBe('confirmed')
 
@@ -114,6 +126,9 @@ test('completion uses source cash rates and preserves legacy expiry; correction 
     const key = randomUUID()
     await correct('0.50', revision, key)
     await correct('0.50', revision, key)
+    // A partial return of 0.50 on the 80.00 net source reverses floor(40 × 0.50 / 80).
+    const reversed = await conn.query("SELECT points FROM points_ledger WHERE booking_id=$1 AND type='reversed'", [mixed])
+    expect(reversed.rows).toEqual([])
     revision += 1
     await expect(correct('0.51', revision, key)).rejects.toThrow('key_reused')
     await correct('0.50', revision++)
@@ -123,13 +138,17 @@ test('completion uses source cash rates and preserves legacy expiry; correction 
         (SELECT count(*)::int FROM payments WHERE source_payment_id=$2) AS refunds,
         (SELECT status FROM bookings WHERE id=$1) AS status
     `, [mixed, source])
-    expect((await totals()).rows[0]).toEqual({ reversed: -60, refunds: 4, status: 'completed' })
+    expect((await totals()).rows[0]).toEqual({ reversed: -20, refunds: 4, status: 'completed' })
     await expect(correct('40.01', revision)).rejects.toThrow('excess')
-    expect((await totals()).rows[0]).toEqual({ reversed: -60, refunds: 4, status: 'completed' })
+    expect((await totals()).rows[0]).toEqual({ reversed: -20, refunds: 4, status: 'completed' })
   } finally {
     try {
       await conn.query('ROLLBACK')
       await conn.query('BEGIN')
+      if (originalRules) {
+        if (originalRules.length) await conn.query("UPDATE settings SET value=$1 WHERE key='points_rules'", [originalRules[0].value])
+        else await conn.query("DELETE FROM settings WHERE key='points_rules'")
+      }
       await conn.query('DELETE FROM audit_log WHERE actor_user_id=$1', [run])
       await conn.query('DELETE FROM points_ledger WHERE customer_id=$1', [run])
       await conn.query('DELETE FROM payment_allocations WHERE payment_id IN (SELECT id FROM payments WHERE booking_id=ANY($1))', [bookingIds])

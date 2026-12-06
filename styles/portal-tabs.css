@@ -268,3 +268,21 @@ main.portal label.portal-complete { display: inline-flex; align-items: center; g
 .portal-booking-compact .portal-payment-history > summary { cursor: pointer; min-height: 44px; padding: .65rem 0; }
 .portal-payment-confirmation { margin: .75rem 0; }
 .portal-payment-confirmation a { display: inline-flex; min-height: 44px; align-items: center; }
+
+.tioman-form fieldset.tioman-diver {
+  min-width: 0; border: 1px solid var(--whisper-border); border-radius: 8px;
+  padding: .75rem; margin: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: end; gap: .7rem;
+}
+.tioman-diver legend { font-weight: 700; padding: 0 .25rem; }
+.tioman-diver button { justify-self: start; }
+.tioman-form details > summary { cursor: pointer; }
+.tioman-party { overflow-wrap: anywhere; border-top: 1px solid var(--whisper-border); padding-block: .7rem; }
+.tioman-money { white-space: nowrap; }
+.tioman-party p, .tioman-party ul { margin-block: .25rem; }
+.tioman-party ul { padding-inline-start: 1.2rem; }
+@media (max-width: 640px) {
+  .tioman-form fieldset.tioman-diver { grid-template-columns: minmax(0,1fr); }
+}
+
+.portal-guest-mail { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; padding: .5rem 0; }
+.portal-guest-mail > span, .portal-booking-meta { overflow-wrap: anywhere; }

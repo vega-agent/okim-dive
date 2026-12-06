@@ -6,12 +6,13 @@
  * provisioned in the session callback (database strategy fires post-verify).
  */
 import NextAuth, { AuthError } from 'next-auth'
+import { reserveInvitationSend } from '@/lib/invitation-send-budget'
 import { localEmailsDisabled } from '@/lib/local-email-gate'
 import { DrizzleAdapter } from '@auth/drizzle-adapter'
 import Resend from 'next-auth/providers/resend'
 import { Resend as ResendClient } from 'resend'
 import { and, eq, gt, ne, sql } from 'drizzle-orm'
-import { db } from '@/db'
+import { db, transactionDb } from '@/db'
 import { users, accounts, sessions, verificationTokens, settings } from '@/db/schema'
 import { ensureCustomerForUser } from '@/lib/customers'
 
@@ -32,14 +33,8 @@ export async function isInstructorEmail(email: string) {
   }
 }
 
-// Durable resend cooldown + hourly cap (M5 dry-run fix, owner-approved 2026-11-21).
-// Module-level Maps do not survive across server-action invocations in the Next
-// production runtime, so the verification_tokens table IS the send ledger:
-// each row's expires = sentAt + 15 min, so send-time windows derive from expires.
-// Auth.js runs sendVerificationRequest and createVerificationToken in PARALLEL
-// (Promise.all), so the current request's row may or may not exist yet — it is
-// excluded by its exact expires value. Rejected attempts still leave their row
-// and count toward the windows (conservative anti-abuse).
+// Existing unconsumed tokens also count toward the per-address limits.
+// Exclude the current request, whose token is inserted concurrently by Auth.js.
 const TOKEN_TTL_MS = 15 * 60 * 1000
 const COOLDOWN_MS = 60_000
 const HOURLY_CAP = 5
@@ -88,6 +83,22 @@ function magicLinkEmail(url: string) {
 </body></html>`
 }
 
+// A completion invitation is targeted by email. Its link still requires proof of mailbox ownership.
+export async function maySignIn(email: string) {
+  if (await isInstructorEmail(email)) return true
+  if (!db) return false
+  const result = await db.execute(sql`SELECT 1 WHERE EXISTS (
+    SELECT 1 FROM users WHERE lower(btrim(email)) = ${email} AND "emailVerified" IS NOT NULL
+  ) OR EXISTS (
+    SELECT 1 FROM overseas_guest_claims c JOIN bookings b ON b.id = c.booking_id
+    WHERE b.guest_email = ${email} AND b.customer_id IS NULL AND c.deadline >= now()
+  ) OR EXISTS (
+    SELECT 1 FROM tioman_entitlements WHERE normalized_email = ${email} AND issued_customer_id IS NULL
+      AND award_points > 0 AND claim_deadline >= now()
+  )`)
+  return result.rows.length > 0
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   // Vercel is auto-trusted; this keeps local dev and any future host working (portability §2).
   trustHost: true,
@@ -105,8 +116,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       from: process.env.EMAIL_FROM ?? 'Okim Dive <onboarding@resend.dev>',
       maxAge: 15 * 60, // §3: short expiry
       async sendVerificationRequest({ identifier, url, provider, expires }) {
-        if (localEmailsDisabled()) return
         const email = identifier.toLowerCase()
+        if (!transactionDb) throw new Error('Database unavailable')
+        const budget = await transactionDb.transaction(tx => reserveInvitationSend(tx, email, 'verify'))
+        if (budget !== 'reserved') throw new MagicLinkRateLimit(budget === 'cooldown' ? 'EMAIL_COOLDOWN' : 'EMAIL_RATE_LIMIT')
+        if (localEmailsDisabled()) return
         await checkSendRate(email, expires)
         const client = new ResendClient(provider.apiKey as string)
         const { error } = await client.emails.send({
@@ -121,9 +135,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ],
   session: { strategy: 'database', maxAge: 7 * 24 * 60 * 60 },
   pages: { signIn: '/book' }, // entry page: choose a trip (M4)
+  events: {
+    async signIn({ user, account }) {
+      if (account?.type !== 'email' || !user.id || !user.email || !transactionDb) return
+      const customerId = await ensureCustomerForUser(user.id, user.email.trim().toLowerCase(), user.name)
+      const { claimTiomanAtVerification } = await import('./lib/tioman-rewards')
+      await transactionDb.transaction(tx => claimTiomanAtVerification(tx, customerId, user.id!, new Date()))
+      const { claimGuestPoints } = await import('./lib/overseas-guest-claims')
+      await transactionDb.transaction(tx => claimGuestPoints(tx, user.email!.trim().toLowerCase(), user.id!))
+    },
+  },
   callbacks: {
     async signIn({ user }) {
-      return Boolean(user.email)
+      return !!user.email && maySignIn(user.email.trim().toLowerCase())
     },
     async session({ session, user }) {
       if (!db) return session

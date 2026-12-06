@@ -23,7 +23,7 @@ const scopes:Scope[]=[
   {table:'payment_allocations',where:`payment_id IN ${pIds}`,id:"payment_id||'/'||stage_id",expected:6},
   {table:'booking_stages',where:`booking_id IN ${bIds}`,expected:12},
   ...(['points_ledger','payments','payment_claims','invoices','bookings','trip_deposits'] as const).map(table=>({table,where:`id IN ${list(obsolete[table])}`,expected:obsolete[table].length})),
-  {table:'trips',where:`id IN ${tIds} AND NOT published AND ((id='TRP-DEMO-01' AND sample) OR (id BETWEEN 'TRP-005' AND 'TRP-008' AND (slug='test' OR slug LIKE 'test-%')) OR (id BETWEEN 'TRP-009' AND 'TRP-015' AND title_en='Untitled trip' AND slug LIKE 'untitled-trip%'))`,expected:12},
+  {table:'trips',where:`id IN ${tIds} AND NOT published AND ((id='TRP-DEMO-01' AND slug='tioman-demo-past' AND sales_mode='historical_demo' AND sample) OR (id BETWEEN 'TRP-005' AND 'TRP-008' AND (slug='test' OR slug LIKE 'test-%')) OR (id BETWEEN 'TRP-009' AND 'TRP-015' AND title_en='Untitled trip' AND slug LIKE 'untitled-trip%'))`,expected:12},
   {table:'customers',where:`id IN ${cIds} AND user_id IS NULL`,expected:4},
   {table:'sessions',where:`"userId" IN ${uIds}`,id:'"userId"',expected:10},
   {table:'users',where:`id IN ${uIds} AND role='customer' AND lower(split_part(email,'@',2)) IN ('example.com','example.invalid')`,expected:10},
@@ -33,7 +33,7 @@ const scopeInventory = (s:Scope)=>`SELECT jsonb_build_object('ids',coalesce(json
 const protectedChecks:Record<string,string>={
   migrated:`EXISTS(SELECT 1 FROM public.audit_log WHERE id='payment-schedule-20261123' AND action='payment_schedule_migrated')`,
   original_customer:`EXISTS(SELECT 1 FROM public.customers c JOIN public.users u ON u.id=c.user_id WHERE c.id='CUS-001' AND u.role='instructor')`,
-  reviewed_trip:`EXISTS(SELECT 1 FROM public.trips t JOIN public.trip_deposits d ON d.trip_id=t.id WHERE t.id='TRP-004' AND t.status='open' AND t.sample AND t.published AND t.currency='MYR' AND t.price_amount=1200 AND t.departure_timezone='Asia/Kuala_Lumpur' AND t.travel_start::date='2026-12-12' AND t.balance_due_date='2026-11-12' AND d.sort=0 AND d.amount=360 AND d.due_date='2026-10-13') AND (SELECT count(*) FROM public.trip_deposits WHERE trip_id='TRP-004')=1`,
+  reviewed_trip:`EXISTS(SELECT 1 FROM public.trips t JOIN public.trip_deposits d ON d.trip_id=t.id WHERE t.id='TRP-004' AND t.slug='tioman-reef-weekend' AND t.sales_mode='historical_demo' AND t.status='open' AND t.sample AND t.published AND t.currency='MYR' AND t.price_amount=1200 AND t.departure_timezone='Asia/Kuala_Lumpur' AND t.travel_start::date='2026-12-12' AND t.balance_due_date='2026-11-12' AND d.sort=0 AND d.amount=360 AND d.due_date='2026-10-13') AND (SELECT count(*) FROM public.trip_deposits WHERE trip_id='TRP-004')=1`,
   no_owner_duplicate:`NOT EXISTS(SELECT 1 FROM public.bookings WHERE customer_id='CUS-001' AND product_id='TRP-004' AND id NOT IN ${bIds} AND status NOT IN ('cancelled','expired','eligibility_declined'))`,
   policy:`EXISTS(SELECT 1 FROM public.policy_versions WHERE id='POL-REFUND-001' AND kind='refund')`,
   no_extra_trip_dependencies:`NOT EXISTS(SELECT 1 FROM public.bookings WHERE product_id IN ${tIds} AND id NOT IN ${bIds})

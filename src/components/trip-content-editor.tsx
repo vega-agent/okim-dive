@@ -1,5 +1,6 @@
 'use client'
 import { useRef, useState } from 'react'
+import { isScheduledDeparture } from '@/lib/trip-sales'
 import { useLocale } from '@/lib/use-locale'
 import { updateTripContent } from '@/lib/trip-actions'
 import { DERIVED_FIELDS, DIFFICULTY_OPTIONS, contentCompleteness, deriveDisplay, publishBlockers, type DerivedDisplay, type Locale, type SerializedTrip } from '@/lib/trip-display'
@@ -19,12 +20,12 @@ const FIELD_LABELS: Record<keyof DerivedDisplay, { en: string; zh: string }> = {
   groupSize: { en: 'Group size', zh: '团队规模' },
 }
 
-function DerivedField({ field, derived }: { field: keyof DerivedDisplay; derived: string }) {
+function DerivedField({ field, derived, scheduled }: { field: keyof DerivedDisplay; derived: string; scheduled: boolean }) {
   const locale = useLocale()
   const t = (en: string, zh: string) => locale === 'zh' ? zh : en
   return <div className="derived-field">
     <span className="portal-field-label">{t(FIELD_LABELS[field].en, FIELD_LABELS[field].zh)}</span>
-    <p className="derived-preview">{derived || t('Set the facts in Settings first', '请先在设置页填写事实信息')}</p>
+    <p className="derived-preview">{derived || (scheduled ? t('Set the facts in Settings first', '请先在设置页填写事实信息') : '—')}</p>
   </div>
 }
 
@@ -47,12 +48,13 @@ export default function TripContentEditor({ trip, consumed, deposits }: { trip: 
   // pulls the matching line from the other language instead of the whole list.
   const rowTranslate = (field: string) => ({ from: otherLang, to: lang, textFor: (i: number) => otherList(field)[i] ?? '' })
   const cancelled = trip.status === 'cancelled'
-  const derived = deriveDisplay(trip, lang, deposits)
+  const scheduled = isScheduledDeparture(trip)
+  const derived = scheduled ? deriveDisplay(trip, lang, deposits) : null
   const completeness = contentCompleteness(trip, lang)
   const val = (field: string): string => ((trip as unknown as Record<string, unknown>)[`${field}${suffix}`] as string | null) ?? ''
   const listVal = (field: string): string[] => ((trip as unknown as Record<string, unknown>)[`${field}${suffix}`] as string[] | null) ?? []
   const difficultyCurrent = DIFFICULTY_OPTIONS.find(o => o[lang] === val('difficulty'))?.value ?? ''
-  const blockers = publishBlockers(trip, deposits)
+  const blockers = scheduled ? publishBlockers(trip, deposits) : []
   const cflag = (field: string) => {
     const hits = blockers.filter(b => b.fields?.includes(`content:${field}:${lang}`))
     return { cls: hits.length ? ' field-blocked' : '', tip: hits.length ? hits.map(b => t(b.en, b.zh)).join(' · ') : undefined }
@@ -68,7 +70,7 @@ export default function TripContentEditor({ trip, consumed, deposits }: { trip: 
         <h2>{t('Editing language', '编辑语言')}</h2>
         <CardHelp id="content-help" label={t('Help: content editing', '帮助：内容编辑')}>
           <p>{t('One language at a time — never mixed. Publishing requires both languages complete.', '每次只编辑一种语言——绝不混排。发布要求两种语言均完整。')}</p>
-          <p>{t('Display lines (dates, price, deposit…) are auto-written from Settings in both languages.', '展示文案（日期、价格、订金等）由设置页自动生成两种语言。')}</p>
+          {scheduled && <p>{t('Display lines (dates, price, deposit…) are auto-written from Settings in both languages.', '展示文案（日期、价格、订金等）由设置页自动生成两种语言。')}</p>}
         </CardHelp>
       </div>
       <div className="kind-pills" role="group" aria-label={t('Editing language', '编辑语言')}>
@@ -76,7 +78,7 @@ export default function TripContentEditor({ trip, consumed, deposits }: { trip: 
           <span>{l === 'en' ? 'English' : '中文'}</span>
         </button>)}
       </div>
-      {completeness.missingRequired.length > 0 && <p className="portal-hint">{t('Required fields still empty in this language — publishing stays blocked until both languages are complete.', '此语言仍有必填项为空——两种语言都完整后才能发布。')}</p>}
+      {scheduled && completeness.missingRequired.length > 0 && <p className="portal-hint">{t('Required fields still empty in this language — publishing stays blocked until both languages are complete.', '此语言仍有必填项为空——两种语言都完整后才能发布。')}</p>}
     </div>
 
     <form id="trip-content-form" action={updateTripContent} ref={formRef} key={`${lang}-${trip.updatedAt}`} className="trip-editor-form">
@@ -123,13 +125,13 @@ export default function TripContentEditor({ trip, consumed, deposits }: { trip: 
 
         <section className="portal-card">
           <div className="portal-card-head">
-            <h2>{t('Display lines (auto from Settings)', '展示文案（由设置自动生成）')}</h2>
-            <CardHelp id="derived-help" label={t('Help: display lines', '帮助：展示文案')}>
+            <h2>{scheduled ? t('Display lines (auto from Settings)', '展示文案（由设置自动生成）') : t('Listing details', '行程展示信息')}</h2>
+            {scheduled && <CardHelp id="derived-help" label={t('Help: display lines', '帮助：展示文案')}>
               <p>{t('Read-only preview of what divers see, written from the trip facts in both languages. To change a line, edit the facts in Settings — there is no custom wording here, so the two languages can never disagree.', '只读预览潜水员所见内容，由行程事实自动生成两种语言。如需修改，请到设置页编辑事实——此处无自定义文案，两种语言绝不会不一致。')}</p>
-            </CardHelp>
+            </CardHelp>}
           </div>
           <div className="derived-grid">
-            {DERIVED_FIELDS.map(field => <DerivedField key={`${lang}-${field}`} field={field} derived={derived[field]} />)}
+            {DERIVED_FIELDS.map(field => <DerivedField key={`${lang}-${field}`} field={field} scheduled={scheduled} derived={derived ? derived[field] : val(field)} />)}
           </div>
         </section>
       </fieldset>

@@ -2,10 +2,10 @@
 
 import { useRef, useState } from 'react'
 import { redeemPoints } from '@/lib/portal-actions'
-import { redemptionDiscountMinor } from '@/lib/points-accounting'
+import { redemptionDiscountMinor, type RedemptionRate } from '@/lib/points-accounting'
 import FinancialActionForm from './financial-action-form'
 
-export type Redemption = { revision: number; availablePoints: number; maximumPoints: number; finalMinor: number; redeemValue: string; rmRate: string }
+export type Redemption = { revision: number; availablePoints: number; maximumPoints: number; finalMinor: number; redemptionRate: RedemptionRate; rmRate: string }
 type Eligible = { id: string; label: string; currency: string; redemption: Redemption }
 export default function BookingPointsForm({ options, bookingId, locale, close, onPending }: {
   options: Eligible[]; bookingId?: string; locale: 'en' | 'zh'; close: () => void; onPending: (pending: boolean) => void
@@ -17,7 +17,7 @@ export default function BookingPointsForm({ options, bookingId, locale, close, o
   const option = options.find(b => b.id === selected)
   const terms = option?.redemption
   const valid = !!terms && /^\d+$/.test(points) && Number(points) > 0 && Number(points) <= terms.maximumPoints
-  const discount = valid ? redemptionDiscountMinor(Number(points), terms.redeemValue, terms.rmRate) : 0
+  const discount = valid ? redemptionDiscountMinor(Number(points), terms.redemptionRate, terms.rmRate) : 0
   const money = (minor: number) => option?.currency + ' ' + (minor / 100).toFixed(2)
   return <FinancialActionForm locale={locale} close={close} onPending={onPending} disabled={!valid || !discount}
     confirm={t('Apply points', '确认抵扣积分')} action={async form => {
@@ -37,7 +37,7 @@ export default function BookingPointsForm({ options, bookingId, locale, close, o
     </label>}
     {selected && !terms && <p className="portal-hint span-2">{t('This booking is no longer eligible for points.', '此预订当前无法抵扣积分。')}</p>}
     {terms && <>
-      <p className="portal-hint span-2">{t('Available points', '可用积分')} {terms.availablePoints} · {t('Maximum discount', '最高抵扣金额')} {money(redemptionDiscountMinor(terms.maximumPoints, terms.redeemValue, terms.rmRate))}</p>
+      <p className="portal-hint span-2">{t('Available points', '可用积分')} {terms.availablePoints} · {t('Maximum discount', '最高抵扣金额')} {money(redemptionDiscountMinor(terms.maximumPoints, terms.redemptionRate, terms.rmRate))}</p>
       <label className="span-2">{t('Points to redeem', '使用积分数')}<input name="points" type="number" min="1" step="1" max={terms.maximumPoints}
         value={points} onChange={e => setPoints(e.target.value)} required /></label>
       <dl className="booking-summary span-2" aria-live="polite">

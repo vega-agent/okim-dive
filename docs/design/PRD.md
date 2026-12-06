@@ -2,10 +2,12 @@
 
 **Version:** 0.3\
 **Created:** 2026-01-XX\
-**Last Updated:** 2026-11-20\
+**Last Updated:** 2026-12-06\
 **Owner:** Jeff\
 **Developer:** Vega (website foundation); QwenWork (portal MVP + Next.js migration)\
-**Companion spec:** `docs/design/MVP-SPEC.md` (change-control through #50) — approved source of truth for booking/portal scope. Where this PRD and the MVP spec differ on portal/booking matters, the MVP spec wins.
+**Companion spec:** `docs/design/MVP-SPEC.md` (change-control through #55) — approved source of truth for booking/portal scope. Where this PRD and the MVP spec differ on portal/booking matters, the MVP spec wins.
+
+**Scope note:** this PRD preserves the public-site foundation. Next.js booking/portal scope and later approved changes are governed by the companion MVP spec. See [current status](../STATUS.md) before using historical implementation milestones.
 
 ---
 
@@ -28,7 +30,7 @@ A production-intent Next.js application (migrated from the static website) that 
 3. Details about dive trips (Tioman + overseas), rendered from the database
 4. Educational content for students
 5. Contact and inquiry capture into the instructor portal
-6. **Trip booking portal:** magic-link sign-in, one diver per booking, external payment with instructor verification, invoices/receipts
+6. **Trip booking portal:** one diver per overseas reservation, guest checkout or member sign-in, external payment verified by Iris, and guest documents forwarded by Iris
 7. **Instructor operations portal** for Iris: inquiries, trips, bookings, payment verification, Okim Points ledger, refund-policy editor, settings, preparation checklist, trip-briefing draft workflow
 8. **Read-only customer area "My Okim":** My Trips + My Rewards
 9. Bilingual EN + 简体中文 across all surfaces and transactional emails
@@ -96,7 +98,7 @@ Scope, flows, rules, and schema are defined in `docs/design/MVP-SPEC.md` (approv
 /trips/[slug]        Trip detail + "Book this trip"
 /gallery             Verified Okim Dive photography and visual stories
 /contact             Contact information + inquiry form → portal
-/book/[tripSlug]     Booking flow (magic link → details → invoice)
+/book/[tripSlug]     Scheduled overseas checkout (guest or signed-in member)
 /my                  My Okim — read-only My Trips + My Rewards
 /portal              Instructor portal (role-gated)
 /refund-policy       Versioned public refund policy (Iris-editable)
@@ -105,7 +107,7 @@ Scope, flows, rules, and schema are defined in `docs/design/MVP-SPEC.md` (approv
 /api/auth/*          Auth.js magic-link endpoints
 ```
 
-**Approved scope expansion (2026-11-18):** the original six static pages are migrated to Next.js App Router with the design preserved; the booking, customer, portal, and policy routes above are added per `MVP-SPEC.md` §10. This supersedes the "preserve six-page static structure" guardrail in `CLAUDE.md`/`AGENTS.md`; those files are updated during migration phase M7. The principle still holds: add routes only for a clear user journey or substantial content, never to pad navigation.
+**Approved scope expansion (2026-11-18):** the original six static pages are migrated to Next.js App Router with the design preserved; the booking, customer, portal, and policy routes above are added per `MVP-SPEC.md` §10. This supersedes the "preserve six-page static structure" guardrail in `CLAUDE.md`/`AGENTS.md`; the repository guardrails now reflect the approved routes. The principle still holds: add routes only for a clear user journey or substantial content, never to pad navigation.
 
 ### 4.2 Page Requirements
 
@@ -245,7 +247,7 @@ Scope, flows, rules, and schema are defined in `docs/design/MVP-SPEC.md` (approv
 - Prefer editorial composition and fewer stronger content groupings over repetitive card grids
 - Keep hero and post-hero content visually distinct
 - Keep ocean artwork secondary to copy, navigation, forms, and calls to action
-- Fast load times (static site)
+- Fast load times for public pages and application routes
 - Accessible contrast ratios, semantic HTML, keyboard navigation, and touch-friendly controls
 - Preserve `prefers-reduced-motion`; essential content must remain usable without motion JavaScript
 
@@ -331,16 +333,13 @@ Scope, flows, rules, and schema are defined in `docs/design/MVP-SPEC.md` (approv
 - [ ] CMS migration (if needed) — headless WordPress doc remains deferred; portal already gives Iris self-service trip/policy editing
 
 ### Phase 6: Portal MVP + Next.js migration (approved 2026-11-18)
-Defined by `docs/design/MVP-SPEC.md`; work on branch `QwenWork-refactor`.
-- [ ] M1 Scaffold Next.js + Neon + Drizzle + Auth.js + Resend
-- [ ] M2 Port six public pages with design/i18n/motion parity (desktop + mobile verified)
-- [ ] M3 DB-backed trips + contact form → inquiries
-- [ ] M4 Magic-link auth + booking flow + invoice (payment evidence manual via WhatsApp; verification in M5 portal)
-- [ ] M5 Instructor portal (verification queue, bookings, eligibility, trips CRUD, points ledger, policy editor, settings, checklist, briefing handoff)
-- [ ] M6 My Okim (read-only) + public refund/privacy/terms pages
-- [ ] M7 Hardening, tests, cutover, remove vestigial static config, update AGENTS/CLAUDE guardrails
-- [ ] Hackathon: 3-minute video demo due 23 Nov 2026; organizer Hashmeta-eligibility question outstanding
-- [ ] Phase 2 (deferred): one bookable course; group bookings; online payments; other uploads
+Defined by [MVP-SPEC](MVP-SPEC.md). Current implementation and release gaps are tracked in [STATUS](../STATUS.md); the original unchecked milestone list is superseded.
+
+- M1–M4 foundations are implemented: Next.js, DB/auth/email integration, public pages, DB trips/inquiries, booking and print-ready invoices.
+- M5/M6 portal, My Okim, Trip Messages and policy surfaces are implemented with subsequent changes through #46. This does not certify every acceptance criterion or the current full suite.
+- Staged overseas bookings reserve a place and confirm it on full payment of deposit 1. Locally, a guest can book without My Okim. Receipts go to Iris as she records payments and the invoice goes to Iris at individual completion. Eligible guests have one calendar month in Malaysia time to verify their booking email and claim points. [Implementation and verification](../STATUS.md#overseas-guest-booking).
+- M7 hardening/cutover remains open, including the legacy Vercel config and production readiness review. No deployment authorization is implied.
+- Tioman group self-entry through a shared booking link remains separate. The local portal already supports Iris entering Tioman bookings. Online payments and uploads remain deferred.
 
 ---
 
@@ -462,6 +461,7 @@ Defined by `docs/design/MVP-SPEC.md`; work on branch `QwenWork-refactor`.
 | 2026-01-XX | 0.1 | Initial draft | Vega |
 | 2026-11-18 | 0.2 | Portal scope expansion; Next.js migration (Decisions 4–8); routes, stack, roadmap updated; companion MVP-SPEC v1.0 approved as source of truth | QwenWork (owner: Jeff) |
 | 2026-11-20 | 0.3 | Decision 9: manual WhatsApp payment evidence, R2 deferred out of v1; M4 roadmap updated; companion MVP-SPEC v1.1 (decisions #20–21) | QwenWork (owner: Jeff) |
+| 2026-12-06 | 0.3 | Reconciled the overseas booking journey, local verification and outstanding scope with decisions #50–55. | Codex |
 
 ---
 
@@ -471,7 +471,7 @@ Defined by `docs/design/MVP-SPEC.md`; work on branch `QwenWork-refactor`.
 **Developer:** Vega (website foundation); QwenWork (portal MVP + migration)\
 **Client:** Iris (pending review of business facts)
 
-**Status:** v0.2 approved for build on branch `QwenWork-refactor` per `MVP-SPEC.md` v1.0. Iris confirmation outstanding on prices, deposit/refund rules, eligibility requirements, RM rates, and legal text (MVP-SPEC §17) — these gate publication, not build.
+**Status:** public-site foundation with approved MVP expansion; consult current MVP change-control and STATUS for implementation and release boundaries. Iris confirmation outstanding on prices, deposit/refund rules, eligibility requirements, RM rates, and legal text (MVP-SPEC §17) — these gate publication, not build.
 
 ---
 

@@ -1,5 +1,7 @@
 # Future Upgrade: Headless WordPress Content Management
 
+> Historical proposal for the earlier static site; deferred and not the current architecture. The Next.js portal now provides trip/policy editing. Start with [current status](docs/STATUS.md).
+
 **Status:** Future consideration — no implementation yet  
 **Owner:** Jeff / Iris  
 **Frontend:** Existing static Okim Dive site on Vercel  

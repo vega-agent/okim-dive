@@ -46,7 +46,7 @@ export async function lockActiveTripBookings(tx: PaymentTransaction, tripId: str
     .where(
       inArray(
         customers.id,
-        identities.map((b) => b.customerId),
+        identities.flatMap(b => b.customerId ? [b.customerId] : []),
       ),
     )
     .orderBy(customers.id)
@@ -131,13 +131,14 @@ export async function cancelLockedBooking(
 }
 
 type Portion = { stageId: string; amountMinor: number }
-async function reverseCompletedPoints(
+export async function reverseCompletedPoints(
   tx: PaymentTransaction,
   booking: Booking,
   source: Source,
   refundId: string,
   totalRefundMinor: number,
 ) {
+  if (!booking.customerId) return
   const ledger = await tx.select().from(pointsLedger).where(eq(pointsLedger.customerId, booking.customerId))
   const earned = ledger.find(
     (e) =>

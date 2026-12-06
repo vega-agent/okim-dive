@@ -14,10 +14,10 @@ export async function lockPaymentBooking(tx: PaymentTransaction, bookingId: stri
     .where(and(eq(bookings.id, bookingId), eq(bookings.productType, 'trip')))
   if (!identity) return null
   const [trip] = await tx.select().from(trips).where(eq(trips.id, identity.tripId)).for('update')
-  const [customer] = await tx.select({ id: customers.id, name: customers.name }).from(customers).where(eq(customers.id, identity.customerId)).for('update')
+  const [customer] = identity.customerId ? await tx.select({ id: customers.id, name: customers.name }).from(customers).where(eq(customers.id, identity.customerId)).for('update') : []
   const [booking] = await tx.select().from(bookings).where(eq(bookings.id, bookingId)).for('update')
-  if (!booking || !trip || !customer || booking.customerId !== customer.id || booking.productId !== trip.id) return null
-  return { booking, trip, customerName: customer.name }
+  if (!booking || !trip || (booking.customerId !== (customer?.id ?? null)) || booking.productId !== trip.id) return null
+  return { booking, trip, customerName: booking.guestEmail ? String(booking.declarations.name) : customer!.name }
 }
 
 function remainingSources(input:PaymentInput, rows:(typeof payments.$inferSelect)[]) {

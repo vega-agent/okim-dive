@@ -20,15 +20,16 @@ test('trips cards are server-rendered from the DB with no /data/trips fetch', as
   expect(html).toContain('trip-card'); // cards present in the initial HTML (SSR)
   expect(html).toContain('Tioman Island Diving');
 
-  // 4 published trips since TRP-004 (tioman-reef-weekend) was published for the
-  // M4 booking flow / demo; sort order places it second (owner-approved 2026-11-21).
-  await expect(page.locator('.trip-card')).toHaveCount(4);
   await expect(page.locator('.trip-card').first()).toHaveClass(/featured/);
-  await expect(page.locator('.trip-card .trip-badge')).toHaveText(['On request', 'Sample trip', 'Sample trip', 'Sample trip']);
+  const catalog = page.locator('.trip-card');
+  await expect(catalog.filter({hasText:'Tioman Island Diving'}).locator('.trip-badge')).toHaveText('On request');
+  for (const title of ['Sipadan Blue Current Week','Raja Ampat Reef Explorer']) {
+    await expect(catalog.filter({hasText:title}).locator('.trip-badge')).toHaveText('Sample trip');
+  }
+  await expect(page.locator('[data-trip-id="tioman-on-request"]')).toBeVisible();
+  await expect(page.locator('a[href="/trips/tioman-reef-weekend"]')).toHaveCount(0);
+  await expect(page.getByRole('heading', {name:'Tioman Reef Weekend'})).toHaveCount(0);
   expect(dataRequests).toEqual([]);
-
-  const bookable = page.locator('.trip-card').filter({ hasText: 'Tioman Reef Weekend' });
-  await expect(bookable.getByRole('link', { name: 'View Details' })).toHaveAttribute('href', '/trips/tioman-reef-weekend');
 
   // Dialog still works from DB-backed data.
   await page.locator('.trip-details-trigger').first().click();
@@ -60,7 +61,8 @@ test('contact form submits to inquiries (EN)', async ({ page }, testInfo) => {
   expect(row.name).toBe('M3 Test Diver');
   expect(row.interest).toBe('trip');
   expect(row.interest_detail).toBe('trip-tioman-island');
-  expect(row.trip_id).toBe('TRP-001');
+  const [listing] = await sql`SELECT id FROM trips WHERE slug='tioman-on-request' AND sales_mode='on_demand'`;
+  expect(row.trip_id).toBe(listing.id);
   expect(row.whatsapp).toBe('+60 12 000 0000');
   expect(row.preferred_dates).toBe('12–16 October 2027');
   expect(row.group_size).toBe(2);

@@ -10,7 +10,7 @@
 
 **Spec:** [workflow](MULTI-DEPOSIT-FLOW-SPEC.md), [UI proposal](MULTI-DEPOSIT-UI-PROPOSAL.md), [deep audit](MULTI-DEPOSIT-PAYMENT-AUDIT.md), [final check](MULTI-DEPOSIT-FINAL-CHECK.md).
 
-**Status:** Tasks 0–7 passed their implementation gates. The owner approved the hosted migration and the separate fixture replacement. Task 8 technical verification passed on 24 November 2026. Owner visual acceptance remains open. See the [execution log](MULTI-DEPOSIT-EXECUTION-LOG.md) and [review guide](MULTI-DEPOSIT-REVIEW-FIXTURES.md). Policy publication, the full shared-service suite, commit, push and deployment each require separate authorization.
+**Status:** Tasks 0–7 passed their implementation gates. The owner approved the hosted migration and the separate fixture replacement. Task 8 technical verification passed on 24 November 2026. On 2 December 2026, the owner approved the Portal and My Okim payment screens in English and Simplified Chinese on desktop and mobile. See the [execution log](MULTI-DEPOSIT-EXECUTION-LOG.md) and [review guide](MULTI-DEPOSIT-REVIEW-FIXTURES.md). Policy publication, the full shared-service suite, commit, push and deployment each require separate authorization.
 
 ## Locked completion rule — owner approved 2026-11-23
 
@@ -201,7 +201,7 @@ Run targeted `--grep "documents"` and the zero-service notification tests.
 - [x] Token-insert sign-in, no real sends. Create only fixtures each assertion needs under unique run prefix; clean in finally in FK order in a transaction. Keep receipt/points/allocations cleanup complete. If quotas/connection limits fail, stop rather than retry-loop.
 - [x] Update existing impacted tests: m4-booking, m5-financial, m5-trips-lifecycle, m6-integration, seamless-flow, completion-critical, completion-points, portal-tabs, m6-my-okim and policy copy assertions. Remove old hold/percent/rate-edit assumptions; preserve completion and auth assertions. Do not weaken tests to retain obsolete UI.
 - [x] Run pure suite; `npm run lint`; `npx tsc --noEmit --incremental false`; `git diff --check`. Build once in isolated workspace. Run `PLAYWRIGHT_BASE_URL=http://localhost:3100 AUTH_URL=http://localhost:3100 OKIM_DISABLE_EMAILS=1 npx playwright test --config=playwright.payment.config.mjs` only with the deliberate server/test target ready. Record actual counts/results, not collected-test counts.
-- [ ] Perform targeted rendered journeys EN/CN desktop/mobile; obtain independent code/financial review and owner visual review. Independent review and desktop/mobile browser checks are recorded in the execution log. Owner visual acceptance is pending. Broader suite only in owner-approved quiet window, one runner. Do not silently restart 3100 or enable real sends for convenience.
+- [x] Perform targeted rendered journeys EN/CN desktop/mobile; obtain independent code/financial review and owner visual review. Independent review and desktop/mobile browser checks are recorded in the execution log. On 2 December 2026, the owner approved the Portal and My Okim payment screens in English and Simplified Chinese on desktop and mobile. Broader suite only in owner-approved quiet window, one runner. Do not silently restart 3100 or enable real sends for convenience.
 - [x] Update MVP change-control and design system with actual approved/implemented changes, STATUS and this checklist. Reconcile policy publication as its own explicit action. Provide test/fixture-cleanup receipts and remaining limits. Commit/push/deploy only on explicit owner go.
 
 ## Completion criteria

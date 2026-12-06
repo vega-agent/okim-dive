@@ -8,7 +8,7 @@
  * - Sample trips keep sample=true + status draft (honest label, never a confirmed
  *   offer). Structured booking fields are parsed from the JSON where stated;
  *   unconfirmed values stay at schema defaults until Iris sets them (portal, M5).
- * - Idempotent: upserts by slug.
+ * - Idempotent: bootstraps missing rows and preserves existing authored records.
  */
 import { config } from 'dotenv'
 config({ path: '.env.local' })
@@ -18,6 +18,7 @@ import { join } from 'node:path'
 import { neon } from '@neondatabase/serverless'
 import { drizzle } from 'drizzle-orm/neon-http'
 import { sql } from 'drizzle-orm'
+import { catalogId } from './trip-catalog-identity.ts'
 import { trips } from '../src/db/schema.ts'
 import translations from '../src/lib/translations.ts'
 
@@ -49,7 +50,7 @@ type TripJson = {
   sample?: boolean
 }
 
-// Seed order = current site order (Tioman featured first; demo departure second).
+// Keep stable sort positions and historical IDs. The fixed-date sample is private.
 const files = ['tioman-on-request.json', 'tioman-reef-weekend.json', 'sipadan-sample.json', 'raja-ampat-sample.json']
 const normalize = (value: string) => value.replace(/\s+/g, ' ').trim()
 const missingZh: string[] = []
@@ -106,6 +107,7 @@ const rows = files.map((file, index) => {
     id: TRIP_IDS[trip.id] ?? `TRP-${String(index + 1).padStart(3, '0')}`,
     slug: trip.id,
     status,
+    salesMode: trip.id === 'tioman-on-request' ? 'on_demand' as const : trip.id === 'tioman-reef-weekend' ? 'historical_demo' as const : 'scheduled' as const,
     currency,
     priceAmount: price,
     depositType: 'percent' as const,
@@ -159,20 +161,18 @@ const rows = files.map((file, index) => {
     additionalCostsZh: zhList(trip.additionalCosts),
     notesEn: trip.notes ?? null,
     notesZh: zh(trip.notes),
-    published: true, // all three are on the live site today
+    published: trip.id !== 'tioman-reef-weekend',
     sample,
     updatedAt: new Date(),
   }
 })
 
 async function main() {
-  for (const row of rows) {
-    await db.insert(trips).values(row).onConflictDoUpdate({
-      target: trips.slug,
-      set: { ...row, updatedAt: new Date() },
-    })
-    console.log(`seeded ${row.id} ${row.slug} (status=${row.status}, sample=${row.sample}, ${row.currency} ${row.priceAmount})`)
-  }
+  // One statement rolls back the complete catalog insert on an unexpected
+  // collision. Existing slugs preserve all authored facts and linked IDs.
+  const inserted = await db.insert(trips).values(rows.map(row => ({...row,id:catalogId(row.id,row.slug)})))
+    .onConflictDoNothing({target:trips.slug}).returning({id:trips.id,slug:trips.slug})
+  for (const row of inserted) console.log(`seeded ${row.id} ${row.slug}`)
 
   const count = await db.select({ n: sql<number>`count(*)::int` }).from(trips)
   console.log(`trips table now has ${count[0].n} row(s).`)

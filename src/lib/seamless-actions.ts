@@ -7,6 +7,8 @@ import { randomUUID } from 'crypto'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { hasPendingDateDecision, lockActiveTripBookings } from './booking-lifecycle'
+import { isScheduledDeparture } from './trip-sales'
+import { lockInstructorCalendar } from './instructor-availability'
 import { readLockedPaymentFacts } from './payment-queries'
 import { requireInstructor } from './portal-actions'
 
@@ -19,7 +21,9 @@ export async function completeTrip(form: FormData) {
   const tripId = String(form.get('tripId') ?? '')
   const completed = 0
   await transactionDb.transaction(async tx => {
+    await lockInstructorCalendar(tx)
     const [trip] = await tx.select().from(trips).where(eq(trips.id, tripId)).for('update')
+    if (trip?.salesMode==='on_demand') throw Error('An on demand listing cannot be closed as a departure')
     if (!trip?.travelEnd || trip.travelEnd > new Date()) throw new Error('Trip has not ended yet / 行程尚未结束')
     if(trip.status==='completed')return
     if(['draft','cancelled'].includes(trip.status))throw Error('Trip cannot be closed')
@@ -28,7 +32,7 @@ export async function completeTrip(form: FormData) {
     if(active.some(b=>summaries.get(b.id)?.outstandingMinor!==0)) throw Error('Active bookings must be fully paid before closing the trip')
     if(await hasPendingDateDecision(tx,tripId,active.map(b=>b.id)))throw Error('Record the remaining date decisions before closing the trip')
     // Trip closure never asserts individual attendance or awards points.
-    await tx.update(trips).set({ status: 'completed' }).where(eq(trips.id, tripId))
+    await tx.update(trips).set({ status: 'completed', updatedAt:new Date() }).where(eq(trips.id, tripId))
     await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'trip_completed', entity: 'trip', entityId: tripId, meta: { bookingsCompleted: completed } })
   })
   revalidatePath('/portal'); revalidatePath('/myokim')
@@ -45,7 +49,7 @@ export async function registerInterest(form: FormData) {
   const locale = form.get('locale') === 'zh' ? 'zh' : 'en'
   if (!db) redirect('/trips?interest=error')
   const [trip] = await db.select().from(trips).where(and(eq(trips.id, tripId), eq(trips.published, true))).limit(1)
-  if (!trip || name.length < 2 || !EMAIL_RE.test(email) || !consent) redirect(`/trips/${trip?.slug ?? ''}?interest=error`)
+  if (!trip || !isScheduledDeparture(trip) || name.length < 2 || !EMAIL_RE.test(email) || !consent) redirect(`/trips/${trip?.slug ?? ''}?interest=error`)
   try {
     await db.insert(inquiries).values({
       id: randomUUID(), name, email, interest: 'trip', interestDetail: 'waitlist',

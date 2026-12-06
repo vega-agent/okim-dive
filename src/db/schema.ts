@@ -2,7 +2,7 @@
  * Okim Dive — Drizzle schema (MVP-SPEC §12, one record book).
  * Append-only ledger; human-readable diver-facing IDs (CUS-xxx, BKG-xxx).
  */
-import { pgTable, text, timestamp, integer, numeric, boolean, json, date, check, primaryKey, uniqueIndex, index } from 'drizzle-orm/pg-core'
+import { type AnyPgColumn, pgTable, text, timestamp, integer, numeric, boolean, json, jsonb, date, check, foreignKey, primaryKey, uniqueIndex, index } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 
 /* ---------- Auth.js tables (Drizzle adapter shape) ---------- */
@@ -11,10 +11,11 @@ export const users = pgTable('users', {
   id: text('id').primaryKey(),
   name: text('name'),
   email: text('email').notNull(),
+  firstEmailVerifiedAt: timestamp('first_email_verified_at', { withTimezone: true }),
   emailVerified: timestamp('emailVerified', { mode: 'date' }),
   role: text('role', { enum: ['instructor', 'customer'] }).notNull().default('customer'),
   image: text('image'),
-})
+}, (t) => [index('tioman_verified_email').on(sql`lower(btrim(${t.email}))`)])
 
 export const accounts = pgTable('accounts', {
   id: text('id').primaryKey(),
@@ -67,6 +68,7 @@ export const customers = pgTable('customers', {
   createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
 }, (t) => [
   uniqueIndex('customer_email_unique').on(t.email),
+  index('tioman_customer_email').on(sql`lower(btrim(${t.email}))`),
   // Unique diver names so Iris never sees ambiguous customers (owner 2026-11-21).
   // Partial: '' = setup pending, many pending customers may coexist.
   uniqueIndex('customer_name_unique').on(sql`lower(${t.name})`).where(sql`${t.name} <> ''`),
@@ -83,6 +85,7 @@ export const trips = pgTable('trips', {
   airportZh: text('airport_zh'),
   jettyEn: text('jetty_en'),
   jettyZh: text('jetty_zh'),
+  salesMode: text('sales_mode', {enum:['scheduled','on_demand','historical_demo']}).notNull().default('scheduled'),
   id: text('id').primaryKey(), // TRP-001
   slug: text('slug').notNull().unique(),
   status: text('status', { enum: ['draft', 'open', 'on_request', 'full', 'departed', 'completed', 'cancelled'] }).notNull().default('draft'),
@@ -148,7 +151,7 @@ export const trips = pgTable('trips', {
   sample: boolean('sample').notNull().default(false), // honest sample label — vibe doc rule
   createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { mode: 'date' }).notNull().defaultNow(),
-})
+}, t => [check('trips_sales_mode', sql`${t.salesMode} IN ('scheduled','on_demand','historical_demo')`)])
 
 /* ---------- Bookings (product-agnostic for Phase 2 course booking) ---------- */
 
@@ -163,7 +166,8 @@ export const bookings = pgTable('bookings', {
   acknowledgmentAttemptedAt: timestamp('acknowledgment_attempted_at', { withTimezone: true, mode: 'date' }),
   equipment: json('equipment').$type<Record<string, unknown>>(),
   id: text('id').primaryKey(), // BKG-001
-  customerId: text('customer_id').notNull().references(() => customers.id),
+  guestEmail: text('guest_email'),
+  customerId: text('customer_id').references(() => customers.id),
   productType: text('product_type', { enum: ['trip', 'course'] }).notNull().default('trip'),
   productId: text('product_id').notNull(),
   status: text('status', {
@@ -187,12 +191,35 @@ export const bookings = pgTable('bookings', {
   holdExpiresAt: timestamp('hold_expires_at', { mode: 'date' }),
   reminderSentAt: timestamp('reminder_sent_at', { mode: 'date' }),
 }, (t) => [
+  check('bookings_diver_identity', sql`${t.customerId} IS NOT NULL OR ${t.guestEmail} IS NOT NULL`),
+  index('bookings_guest_email').on(t.guestEmail).where(sql`${t.guestEmail} IS NOT NULL`),
   uniqueIndex('bookings_request_operation_key').on(t.requestOperationKey),
   check('bookings_schedule_required', sql`${t.originalPriceAmount} IS NOT NULL AND ${t.originalPriceAmount} > 0 AND ${t.originalPriceAmount} < 'Infinity'::numeric AND ${t.departureTimezone} IS NOT NULL AND length(trim(${t.departureTimezone})) > 0`),
   check('bookings_payment_revision_nonnegative', sql`${t.paymentRevision} >= 0`),
   check('bookings_cancellation_kind', sql`${t.cancellationKind} IN ('diver_withdrawal','nonpayment','no_show','operator_cancelled','postponement_declined')`),
   check('bookings_refund_amounts', sql`(${t.cancellationKind} IS NULL AND ${t.refundEntitlementAmount} IS NULL AND ${t.refundBaselineAmount} IS NULL) OR (${t.cancellationKind} IS NOT NULL AND ${t.refundEntitlementAmount} IS NOT NULL AND ${t.refundEntitlementAmount} >= 0 AND ${t.refundEntitlementAmount} < 'Infinity'::numeric AND ${t.refundBaselineAmount} IS NOT NULL AND ${t.refundBaselineAmount} >= 0 AND ${t.refundBaselineAmount} < 'Infinity'::numeric)`),
 ])
+
+export const overseasGuestClaims = pgTable('overseas_guest_claims', {
+  bookingId: text('booking_id').primaryKey().references(() => bookings.id),
+  deadline: timestamp('deadline', { withTimezone: true }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  points: integer('points').notNull(),
+  rmAmount: numeric('rm_amount').notNull(),
+  ruleSnapshot: json('rule_snapshot').$type<Record<string, unknown>>().notNull(),
+})
+
+export const overseasGuestMail = pgTable('overseas_guest_mail', {
+  id: text('id').primaryKey(),
+  bookingId: text('booking_id').notNull().references(() => bookings.id),
+  kind: text('kind', { enum: ['receipt', 'invoice', 'invitation'] }).notNull(),
+  recipient: text('recipient'),
+  subject: text('subject').notNull(),
+  body: text('body').notNull(),
+  status: text('status').notNull().default('pending'),
+  attempt: integer('attempt').notNull().default(0),
+  attemptedAt: timestamp('attempted_at', { withTimezone: true }),
+})
 
 export const bookingStages = pgTable('booking_stages', {
   id: text('id').primaryKey(),
@@ -261,6 +288,7 @@ export const invoices = pgTable('invoices', {
 /* ---------- Okim Points: append-only ledger, never a balance ---------- */
 
 export const pointsLedger = pgTable('points_ledger', {
+  tiomanEntitlementId: text('tioman_entitlement_id').unique().references((): AnyPgColumn => tiomanEntitlements.id),
   sourceLotId: text('source_lot_id'),
   operationKey: text('operation_key').unique(),
   id: text('id').primaryKey(),
@@ -275,7 +303,11 @@ export const pointsLedger = pgTable('points_ledger', {
   expiresAt: timestamp('expires_at', { mode: 'date' }),
   createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
   note: text('note'),
-}, (t) => [index('points_ledger_customer').on(t.customerId)])
+}, (t) => [
+  index('points_ledger_customer').on(t.customerId),
+  check('tioman_lot_origin', sql`${t.tiomanEntitlementId} IS NULL OR
+    (${t.type} = 'earned' AND ${t.bookingId} IS NULL AND ${t.sourceLotId} IS NULL AND ${t.points} > 0)`),
+])
 
 /* ---------- Versioned policies ---------- */
 
@@ -385,3 +417,253 @@ export const auditLog = pgTable('audit_log', {
   at: timestamp('at', { mode: 'date' }).notNull().defaultNow(),
   meta: json('meta').$type<Record<string, unknown>>(),
 }, (t) => [index('audit_entity').on(t.entity, t.entityId)])
+
+/* ---------- Tioman on-demand classes, parties and individual quotes ---------- */
+
+export const tiomanKinds = ['open_water', 'advanced_open_water', 'refresher', 'fun_dive', 'other_course'] as const
+export const tiomanChannels = ['website', 'whatsapp', 'walk_in', 'returning', 'other'] as const
+export type TiomanKind = typeof tiomanKinds[number]
+export type TiomanChannel = typeof tiomanChannels[number]
+export type CourseTiersMinor = Record<'1' | '2' | '3' | '4', number>
+
+export const tiomanInstructors = pgTable('tioman_instructors', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  isIris: boolean('is_iris').notNull().default(false),
+}, t => [
+  uniqueIndex('tioman_single_iris').on(t.isIris).where(sql`${t.isIris}`),
+  check('tioman_instructor_name', sql`btrim(${t.name}) <> ''`),
+])
+
+export const tiomanActivities = pgTable('tioman_activities', {
+  id: text('id').primaryKey(),
+  kind: text('kind', { enum: tiomanKinds }).notNull(),
+  instructorId: text('instructor_id').notNull().references(() => tiomanInstructors.id),
+  shop: text('shop').notNull(),
+  startDay: date('start_day').notNull(),
+  endDay: date('end_day').notNull(),
+  instructorConfirmedBy: text('instructor_confirmed_by').references(() => users.id),
+  instructorConfirmedAt: timestamp('instructor_confirmed_at', {withTimezone:true}),
+  shopConfirmedBy: text('shop_confirmed_by').references(() => users.id),
+  shopConfirmedAt: timestamp('shop_confirmed_at', {withTimezone:true}),
+  privateGroup: boolean('private_group').notNull().default(true),
+  capacity: integer('capacity').notNull(),
+  courseTiersMinor: json('course_tiers_minor').$type<CourseTiersMinor>(),
+  version: integer('version').notNull().default(1),
+}, t => [
+  index('tioman_activity_calendar').on(t.instructorId,t.startDay,t.endDay),
+  check('tioman_activity_kind', sql`${t.kind} IN ('open_water','advanced_open_water','refresher','fun_dive','other_course')`),
+  check('tioman_activity_tiers', sql`${t.courseTiersMinor} IS NULL OR (
+      jsonb_typeof(${t.courseTiersMinor}::jsonb) = 'object'
+      AND ${t.courseTiersMinor}::jsonb ?& ARRAY['1','2','3','4']
+      AND ${t.courseTiersMinor}::jsonb - ARRAY['1','2','3','4'] = '{}'::jsonb
+      AND NOT jsonb_path_exists(${t.courseTiersMinor}::jsonb, '$.* ? (@.type() != "number" || @ < 1 || @ > 2147483647 || @ != @.floor())'))`),
+  check('tioman_activity_dates', sql`${t.endDay} >= ${t.startDay}`),
+  check('tioman_activity_details', sql`btrim(${t.shop}) <> '' AND ${t.capacity} > 0 AND ${t.version} > 0`),
+  check('tioman_activity_confirmations', sql`(${t.shopConfirmedBy} IS NULL) = (${t.shopConfirmedAt} IS NULL) AND (${t.instructorConfirmedBy} IS NULL) = (${t.instructorConfirmedAt} IS NULL)`),
+])
+
+export const tiomanParties = pgTable('tioman_parties', {
+  id: text('id').primaryKey(),
+  activityId: text('activity_id').notNull().references(() => tiomanActivities.id),
+  sourceInquiryId: text('source_inquiry_id').unique().references(() => inquiries.id),
+  organiserName: text('organiser_name').notNull(),
+  organiserEmail: text('organiser_email'),
+  organiserPhone: text('organiser_phone'),
+  intakeChannel: text('intake_channel', { enum: tiomanChannels }).notNull(),
+  holdStatus: text('hold_status', { enum: ['quoted','held','released'] }).notNull().default('quoted'),
+  shopHoldGranted: boolean('shop_hold_granted').notNull().default(false),
+  holdDeadline: date('hold_deadline'),
+  version: integer('version').notNull().default(1),
+}, t => [
+  uniqueIndex('tioman_party_activity').on(t.id,t.activityId),
+  index('tioman_party_by_activity').on(t.activityId),
+  check('tioman_party_intake', sql`${t.intakeChannel} IN ('website','whatsapp','walk_in','returning','other')`),
+  check('tioman_party_contact', sql`btrim(${t.organiserName}) <> '' AND coalesce(nullif(btrim(${t.organiserEmail}),''),nullif(btrim(${t.organiserPhone}),'')) IS NOT NULL`),
+  check('tioman_party_hold', sql`${t.holdStatus} IN ('quoted','held','released') AND (${t.holdStatus} <> 'held' OR (${t.shopHoldGranted} AND ${t.holdDeadline} IS NOT NULL))`),
+  check('tioman_party_version', sql`${t.version} > 0`),
+])
+
+export const tiomanParticipants = pgTable('tioman_participants', {
+  id: text('id').primaryKey(),
+  activityId: text('activity_id').notNull(),
+  partyId: text('party_id').notNull(),
+  name: text('name').notNull(),
+  email: text('email'),
+  attendanceState: text('attendance_state',{enum:['pending','needs_return','no_show','completed']}).notNull().default('pending'),
+  completedAt: timestamp('completed_at',{withTimezone:true}),
+  completedBy: text('completed_by').references(()=>users.id),
+  deliveryState: text('delivery_state',{enum:['active','withdrawn','supplier_cancelled','reschedule_required','partial_delivered']}).notNull().default('active'),
+  revisedValueMinor: integer('revised_value_minor'),
+  initialDepositMinor: integer('initial_deposit_minor'),
+  placeSecuredAt: timestamp('place_secured_at',{withTimezone:true}),
+  depositQualifiedAt: timestamp('deposit_qualified_at',{withTimezone:true}),
+  settledOnce: boolean('settled_once').notNull().default(false),
+  quoteCurrency: text('quote_currency', {enum:['MYR']}).notNull().default('MYR'),
+  priceMinor: integer('price_minor').notNull(),
+  depositMinor: integer('deposit_minor').notNull(),
+}, t => [
+  foreignKey({ name:'tioman_participant_party', columns:[t.partyId,t.activityId], foreignColumns:[tiomanParties.id,tiomanParties.activityId] }),
+  uniqueIndex('tioman_participant_activity').on(t.id,t.activityId),
+  index('tioman_participant_by_party').on(t.partyId),
+  index('tioman_participant_email').on(t.activityId, sql`lower(btrim(${t.email}))`),
+  check('tioman_participant_quote', sql`btrim(${t.name}) <> '' AND ${t.quoteCurrency}='MYR' AND ${t.priceMinor}>0 AND ${t.depositMinor} BETWEEN 0 AND ${t.priceMinor}`),
+])
+
+export const tiomanMutations = pgTable('tioman_mutations', {
+  key: text('key').primaryKey(),
+  fingerprint: text('fingerprint').notNull(),
+  partyId: text('party_id').notNull(),
+  activityId: text('activity_id').notNull(),
+  version: integer('version').notNull(),
+}, t => [
+  foreignKey({ name:'tioman_mutation_party', columns:[t.partyId,t.activityId], foreignColumns:[tiomanParties.id,tiomanParties.activityId] }),
+  check('tioman_mutation_input', sql`btrim(${t.key}) <> '' AND btrim(${t.fingerprint}) <> '' AND ${t.version} > 0`),
+])
+
+export const tiomanTransfers = pgTable('tioman_transfers', {
+  id: text('id').primaryKey(),
+  activityId: text('activity_id').notNull().references(() => tiomanActivities.id),
+  mutationKey: text('mutation_key').notNull().unique(),
+  fingerprint: text('fingerprint').notNull(),
+  actorId: text('actor_id').notNull().references(() => users.id),
+  payerName: text('payer_name').notNull(),
+  payerEmail: text('payer_email'),
+  payerPhone: text('payer_phone'),
+  payerUserId: text('payer_user_id').references(() => users.id),
+  bankDate: date('bank_date').notNull(),
+  reference: text('reference').notNull(),
+  totalMinor: integer('total_minor').notNull(),
+  version: integer('version').notNull(),
+  createdAt: timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
+}, t => [
+  uniqueIndex('tioman_transfer_activity').on(t.id,t.activityId),
+  check('tioman_transfer_positive',sql`${t.totalMinor} > 0 AND ${t.version} > 0`),
+  check('tioman_transfer_identity',sql`btrim(${t.payerName}) <> '' AND btrim(${t.reference}) <> '' AND coalesce(nullif(btrim(${t.payerEmail}),''),nullif(btrim(${t.payerPhone}),'')) IS NOT NULL`),
+])
+
+export const tiomanAllocations = pgTable('tioman_allocations', {
+  id: text('id').primaryKey(),
+  transferId: text('transfer_id').notNull(),
+  participantId: text('participant_id').notNull(),
+  activityId: text('activity_id').notNull(),
+  amountMinor: integer('amount_minor').notNull(),
+}, t => [
+  foreignKey({columns:[t.transferId,t.activityId],foreignColumns:[tiomanTransfers.id,tiomanTransfers.activityId]}),
+  foreignKey({columns:[t.participantId,t.activityId],foreignColumns:[tiomanParticipants.id,tiomanParticipants.activityId]}),
+  uniqueIndex('tioman_transfer_participant').on(t.transferId,t.participantId),
+  index('tioman_allocations_participant').on(t.participantId),
+  check('tioman_allocation_positive',sql`${t.amountMinor} > 0`),
+])
+
+export const tiomanReceipts = pgTable('tioman_receipts', {
+  id: text('id').primaryKey(),
+  transferId: text('transfer_id').notNull().unique().references(() => tiomanTransfers.id),
+  snapshot: jsonb('snapshot').notNull(),
+})
+
+export const tiomanPriceChanges = pgTable('tioman_price_changes', {
+  id:text('id').primaryKey(),
+  participantId:text('participant_id').notNull().references(()=>tiomanParticipants.id),
+  oldFeeMinor:integer('old_fee_minor').notNull(),
+  oldDepositMinor:integer('old_deposit_minor').notNull(),
+  newDepositMinor:integer('new_deposit_minor').notNull(),
+  newFeeMinor:integer('new_fee_minor').notNull(),
+  reason:text('reason').notNull(),
+  actorId:text('actor_id').notNull().references(()=>users.id),
+  createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
+}, t=>[check('tioman_price_change_valid',sql`${t.oldFeeMinor} >= 0 AND ${t.newFeeMinor} >= 0 AND btrim(${t.reason}) <> ''`)])
+
+export const tiomanRefunds = pgTable('tioman_refunds', {
+  id:text('id').primaryKey(),
+  mutationKey:text('mutation_key').notNull().unique(),
+  fingerprint:text('fingerprint').notNull(),
+  version:integer('version').notNull(),
+  allocationId:text('allocation_id').notNull().references(()=>tiomanAllocations.id),
+  amountMinor:integer('amount_minor').notNull(),
+  bankDate:date('bank_date').notNull(),
+  reason:text('reason').notNull(),
+  actorId:text('actor_id').notNull().references(()=>users.id),
+  createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
+}, t=>[
+  index('tioman_refunds_allocation').on(t.allocationId),
+  check('tioman_refund_valid',sql`${t.amountMinor} > 0 AND ${t.version} > 0 AND btrim(${t.reason}) <> ''`),
+])
+
+
+export const tiomanDecisions = pgTable('tioman_decisions', {
+  id:text('id').primaryKey(),
+  participantId:text('participant_id').notNull().references(()=>tiomanParticipants.id),
+  actorId:text('actor_id').notNull().references(()=>users.id),
+  mutationKey:text('mutation_key').notNull().unique(),
+  fingerprint:text('fingerprint').notNull(),
+  version:integer('version').notNull(),
+  snapshot:jsonb('snapshot').notNull(),
+  createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
+})
+
+
+export const tiomanOutcomes = pgTable('tioman_outcomes', {
+  id:text('id').primaryKey(),
+  activityId:text('activity_id').notNull(),
+  participantId:text('participant_id').notNull(),
+  actorId:text('actor_id').notNull().references(()=>users.id),
+  mutationKey:text('mutation_key').notNull().unique(),
+  fingerprint:text('fingerprint').notNull(),
+  outcome:text('outcome',{enum:['complete','no_show','needs_return','schedule_visit']}).notNull(),
+  version:integer('version').notNull(),
+  attendanceConfirmed:boolean('attendance_confirmed').notNull(),
+  reportConfirmed:boolean('report_confirmed').notNull(),
+  visitDelivered:boolean('visit_delivered').notNull(),
+  recordedAt:timestamp('recorded_at',{withTimezone:true}).notNull(),
+}, t=>[
+  foreignKey({columns:[t.participantId,t.activityId],foreignColumns:[tiomanParticipants.id,tiomanParticipants.activityId]}),
+  uniqueIndex('tioman_first_completion').on(t.participantId).where(sql`${t.outcome}='complete'`),
+])
+
+export const tiomanVisits = pgTable('tioman_visits', {
+  id: text('id').primaryKey(),
+  activityId: text('activity_id').notNull(),
+  participantId: text('participant_id').notNull(),
+  instructorId: text('instructor_id').notNull().references(() => tiomanInstructors.id),
+  shop: text('shop').notNull(),
+  startDay: date('start_day').notNull(),
+  endDay: date('end_day').notNull(),
+  chargeMinor: integer('charge_minor').notNull(),
+  scheduledBy: text('scheduled_by').notNull().references(() => users.id),
+  scheduledAt: timestamp('scheduled_at',{withTimezone:true}).notNull().defaultNow(),
+  deliveredAt: timestamp('delivered_at',{withTimezone:true}),
+  cancelledAt: timestamp('cancelled_at',{withTimezone:true}),
+}, t => [
+  foreignKey({columns:[t.participantId,t.activityId],foreignColumns:[tiomanParticipants.id,tiomanParticipants.activityId]}),
+  check('tioman_visit_facts',sql`btrim(${t.shop}) <> '' AND ${t.endDay} >= ${t.startDay} AND ${t.chargeMinor} >= 0
+    AND (${t.deliveredAt} IS NULL OR ${t.cancelledAt} IS NULL)`),
+  index('tioman_visit_calendar').on(t.instructorId,t.startDay,t.endDay),
+  uniqueIndex('tioman_one_pending_visit').on(t.participantId).where(sql`${t.deliveredAt} IS NULL AND ${t.cancelledAt} IS NULL`),
+  index('tioman_visit_participant').on(t.participantId),
+])
+
+
+export const tiomanEntitlements = pgTable('tioman_entitlements', {
+  id: text('id').primaryKey(),
+  participantId: text('participant_id').notNull().unique().references(() => tiomanParticipants.id),
+  completedAt: timestamp('completed_at', {withTimezone:true}).notNull(),
+  normalizedEmail: text('normalized_email'),
+  claimDeadline: timestamp('claim_deadline', {withTimezone:true}),
+  ruleSnapshot: jsonb('rule_snapshot').$type<import('../lib/tioman-reward-rule').TiomanRule>(),
+  basis: jsonb('basis').$type<import('../lib/tioman-reward-rule').AwardSource[]>().notNull(),
+  awardPoints: integer('award_points').notNull(),
+  expiresAt: timestamp('expires_at', {withTimezone:true}),
+  issuedCustomerId: text('issued_customer_id').references(() => customers.id),
+  issuedLedgerId: text('issued_ledger_id').unique().references((): AnyPgColumn => pointsLedger.id),
+}, t => [
+  index('tioman_pending_claim_email').on(t.normalizedEmail).where(sql`${t.issuedCustomerId} IS NULL AND ${t.claimDeadline} IS NOT NULL`),
+  index('tioman_issued_customer').on(t.issuedCustomerId).where(sql`${t.issuedCustomerId} IS NOT NULL`),
+  check('tioman_entitlements_award_points_check', sql`${t.awardPoints} >= 0`),
+  check('tioman_entitlements_check', sql`(${t.issuedCustomerId} IS NULL) = (${t.issuedLedgerId} IS NULL)`),
+  check('tioman_entitlements_check1', sql`(${t.claimDeadline} IS NULL) = (${t.ruleSnapshot} IS NULL)
+    AND (${t.expiresAt} IS NULL) = (${t.ruleSnapshot} IS NULL)
+    AND (${t.ruleSnapshot} IS NOT NULL OR (${t.awardPoints} = 0 AND ${t.issuedCustomerId} IS NULL))`),
+  check('tioman_entitlements_normalized_email_check', sql`${t.normalizedEmail} IS NULL OR
+    (${t.normalizedEmail} <> '' AND ${t.normalizedEmail} = lower(btrim(${t.normalizedEmail})))`),
+])

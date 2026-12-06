@@ -1,5 +1,6 @@
 'use server'
 
+import { queueGuestDocument, deliverGuestMail } from './overseas-guest-mail'
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { and, desc, eq, sql } from 'drizzle-orm'
@@ -86,10 +87,12 @@ export async function recordBookingPayment(form: FormData): Promise<PaymentActio
       await tx.update(bookings).set({ status, paymentRevision: summary.revision, holdExpiresAt: null }).where(eq(bookings.id, bookingId))
       await tx.insert(auditLog).values({ id: auditId, actorUserId: actor, entity: 'booking', entityId: bookingId, action: 'booking_payment_recorded',
         meta: { paidOn, amountMinor, paymentId, claimId, summaryAfter: summary } })
+      await queueGuestDocument(tx, booking, summary, paymentId)
       return { status: 'saved', paymentId, receiptUrl: '/receipt/' + paymentId, summary }
     })
   } catch { return { status: 'error', messageKey: 'unavailable' } }
   if (result.status === 'saved') {
+    await deliverGuestMail('receipt:' + result.paymentId)
     for (const path of ['/portal', '/myokim', '/invoice/' + bookingId, result.receiptUrl]) revalidatePath(path)
     if (tripSlug) revalidatePath('/trips/' + tripSlug)
   }
@@ -150,12 +153,19 @@ async function refundAction(form:FormData,correction:boolean):Promise<MutationRe
       const locked=await lockPaymentBooking(tx,id)
       if(!locked)return {status:'error',messageKey:'invalid'}
       const facts=await readLockedPaymentFacts(tx,[locked.booking])
-      return refundLockedBooking(tx,locked.booking,facts,{customerName:locked.customerName,bookingId:id,amountMinor,key,paidOn,expectedRevision:Number(rawRevision),correction:correction?{sourceId,reason}:undefined},actor)
+      const result = await refundLockedBooking(tx,locked.booking,facts,{customerName:locked.customerName,bookingId:id,amountMinor,key,paidOn,expectedRevision:Number(rawRevision),correction:correction?{sourceId,reason}:undefined},actor)
+      if (result.status === 'saved' && locked.booking.guestEmail) {
+        for (const child of result.childPaymentIds) await queueGuestDocument(tx, locked.booking, result.summary, child)
+      }
+      return result
     })
   }catch{return {status:'error',messageKey:'unavailable'}}
   if(result.status==='saved'){
     refreshBooking(result.summary.bookingId)
-    for(const child of result.childPaymentIds) revalidatePath('/receipt/'+child)
+    for(const child of result.childPaymentIds) {
+      await deliverGuestMail('receipt:' + child)
+      revalidatePath('/receipt/'+child)
+    }
   } else if (result.status === 'stale') revalidatePath('/portal')
   return result
 }

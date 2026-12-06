@@ -1,6 +1,7 @@
 // M4: booking flow entry (MVP-SPEC §10 /book/[tripSlug]).
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
+import { isScheduledDeparture, tripEnquiryHref } from '@/lib/trip-sales'
+import { notFound, redirect } from 'next/navigation'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { auth } from '@/auth'
 import { db } from '@/db'
@@ -22,6 +23,7 @@ export default async function BookPage({ params }: { params: { tripSlug: string 
   const offer = await getPublishedTripOffer(params.tripSlug)
   if (!offer) notFound()
   const { trip, stages } = offer
+  if (!isScheduledDeparture(trip)) redirect(tripEnquiryHref(trip))
 
   const session = await auth()
   const policies = await db.select().from(policyVersions).orderBy(desc(policyVersions.version))

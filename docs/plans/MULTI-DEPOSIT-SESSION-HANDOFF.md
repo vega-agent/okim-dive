@@ -1,6 +1,6 @@
 # Multiple deposit implementation handoff
 
-**Updated 2026-11-24.** The staged payment workflow is implemented. The owner approved the hosted migration and replacement of identifiable test data with seven retained cases. Independent source reviews, focused financial tests and authenticated browser checks passed. Owner visual acceptance remains open. [Execution log](MULTI-DEPOSIT-EXECUTION-LOG.md) · [Review the seven cases](MULTI-DEPOSIT-REVIEW-FIXTURES.md)
+**Updated 2026-12-02.** The staged payment workflow is implemented. The owner approved the hosted migration and replacement of identifiable test data with seven retained cases. Independent source reviews, focused financial tests and authenticated browser checks passed. On 2 December 2026, the owner approved the Portal and My Okim payment screens in English and Simplified Chinese on desktop and mobile. [Execution log](MULTI-DEPOSIT-EXECUTION-LOG.md) · [Review the seven cases](MULTI-DEPOSIT-REVIEW-FIXTURES.md)
 
 ## Task contract
 
@@ -28,11 +28,11 @@ Observed branch QwenWork-refactor, latest observed checkpoint eb8a0ed, many pre-
 
 All sessions may share source, Neon and port 3100. Build separately and verify test DB isolation explicitly. Use zero real test emails, token-insert sign-in and bounded fixtures with cleanup. Full suite requires Jeff's quiet-window go. The old cron endpoint now requires its secret, returns manual-release status and performs no writes. This was tested directly.
 
-No policy publication, source commit, push or deployment has been authorized. Owner visual acceptance remains open.
+Revised policy publication and production launch require separate owner approval.
 
 ## Next action
 
-Open the [owner preview](http://localhost:3100/portal) with the existing instructor sign-in and follow the [review walkthrough](MULTI-DEPOSIT-REVIEW-FIXTURES.md). The owner can accept the visual result or name the screen, language and width to revise. Keep the seven retained bookings for review. Every transient hosted financial fixture from the browser run was deleted.
+The [payment review walkthrough](MULTI-DEPOSIT-REVIEW-FIXTURES.md) documents the accepted cases. Keep the seven retained bookings for review. Every transient hosted financial fixture from the browser run was deleted.
 
 The [verification receipt](../../tests/financial-workflow-db/HOSTED-VERIFICATION.md) identifies which assertions ran on migrated Neon and which ran on disposable PostgreSQL. The full shared-service suite is still gated on an explicit quiet-window request. Hosted policy publication, commit, push and deployment each require explicit owner authorization.
 

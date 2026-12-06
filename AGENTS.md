@@ -4,6 +4,8 @@ These rules apply to every agent working in this repository, regardless of model
 
 ## Required reading by task
 
+- **Starting or resuming repository work:** read `docs/STATUS.md` for current implementation, unresolved decisions and ownership pointers.
+
 - **Any code, page, content, UX, or image work:** read `docs/design/OKIM-DIVE-VIBE.md`.
 - **Copy or content work:** also read `docs/design/CONTENT-REVIEW-CHECKLIST.md`.
 - **Visual, layout, typography, image, or bilingual/i18n work:** read `docs/design/BRAND-GUIDE.md` and `docs/design/DESIGN-SYSTEM.md` (including §13 app surfaces and §14 locale handling) BEFORE editing, and audit the rendered result against them. Redesigns extend the approved visual language; they never introduce a new one.

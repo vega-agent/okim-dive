@@ -1,5 +1,7 @@
 # Okim Dive Phase 4 QA Report
 
+> Historical static-site QA evidence only. It does not validate the current Next.js application; see [current status](../STATUS.md).
+
 **Date:** 2026-08-24
 **Branch:** `feature/initial-setup`
 **Scope:** Static performance, asset integrity, layout stability, browser smoke checks, and visual QA.

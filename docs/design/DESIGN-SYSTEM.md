@@ -4,8 +4,8 @@
 **Created:** 2026-01-XX
 **Inspired by:** Stripe, Notion, Airbnb design systems
 **Approved Direction:** Continuous Underwater Editorial / Dive Journal
-**Last Updated:** 2026-11-23
-**Applies to:** migrated Next.js app (public pages + booking flow + instructor portal + My Okim) per `MVP-SPEC.md` and approved change-control through #46
+**Last Updated:** 2026-12-06
+**Applies to:** migrated Next.js app (public pages + booking flow + instructor portal + My Okim) per `MVP-SPEC.md` and approved change-control through #55
 
 > This document describes the approved implementation direction, not an aspirational alternative. Future pages must extend the current underwater environment rather than introducing a new visual language.
 >
@@ -655,6 +655,10 @@ Actions and My Okim show each booked stage, its date, payable amount, received a
 Use the existing app card and table styles. On narrow cards, keep currency and figure together, repeat the column labels with their values and stack them when inline spacing is insufficient. Keep stage dates in the booking’s local calendar and use the active browsing language for labels.
 
 The Record payment dialog opens with the suggested amount and bank date. Editing the amount updates the allocation preview. Keep the entered values through a save error, show revised figures after a stale balance, and require a fresh confirmation. A successful save links directly to its receipt. On idle dismissal, return keyboard focus to the opening control.
+
+### Overseas guest checkout and mail status
+
+The booking wizard offers **Book as a guest** and a separate member sign-in. Guest confirmation shows the booking reference, payment schedule and how Iris will forward the receipt. In the portal, the **Guest emails** disclosure on a booking shows each message’s recipient and send status. Receipt numbers and amounts distinguish instalments. The points invitation shows its deadline in Malaysia time. The same controls and information appear in English and Simplified Chinese on desktop and mobile.
 
 ## 14. Bilingual Surfaces & Locale Handling (locked, v1.4)
 

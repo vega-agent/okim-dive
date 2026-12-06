@@ -138,6 +138,7 @@ const translations: Record<string, string> = {
   "Age 10+, swimming ability": "10岁以上，有游泳能力",
   "Includes:": "课程包含：",
   "Equipment, materials, certification": "设备、材料、认证",
+  "Ask about this course": "咨询这门课程",
   "Book Now": "立即预订",
   "Popular": "热门课程",
   "Advanced Open Water": "高级开放水域",

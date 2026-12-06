@@ -1,6 +1,6 @@
 # Multiple deposit workflow specification
 
-**Updated:** 2026-11-23. Consolidates the owner decisions in [the decision plan](MULTI-DEPOSIT-FLOW-PLAN.md). Business rules below are confirmed; implementation has not started. Implementation details identified as recommendations require technical review before changes to the shared database. No deployment or database reset is authorized by this document.
+**Updated:** 2026-11-23. Consolidates the owner decisions in [the decision plan](MULTI-DEPOSIT-FLOW-PLAN.md). The staged-payment workflow is implemented. The local overseas guest extensions follow decisions #52, #53 and #55. See [current status](../STATUS.md#overseas-guest-booking). Implementation details identified as recommendations require technical review before changes to the shared database. No deployment or database reset is authorized by this document.
 
 ## Purpose
 
@@ -12,8 +12,8 @@ Support trips paid with one or two deposits and a final payment, using the same 
 2. Each new booking gets its own schedule. Later trip edits do not change an existing booking's agreed amounts or dates.
 3. Each payment covers the earliest unpaid amount first. Partial payments leave the remainder outstanding; larger payments continue into the next stage. Fully paying deposit 1 confirms the place.
 4. A booking reserves a place until Iris cancels/releases it. Missed dates show Overdue; nothing automatically expires. Remove the 14-day hold and +7/+14 extensions. Late bookings show passed deadlines as Due now, without a separate payment window.
-5. One booking-request email contains the schedule and payment instructions. Later updates and receipts stay on-platform. Sign-in emails are separate. Remove scheduled T-3 lifecycle emails and reminder machinery; display dates and overdue amounts directly.
-6. Points discounts reduce only the final payment, capped at that payment and the existing 20% booking-price limit. Deposit amounts never change. Redemption remains instructor-controlled, once per booking before payment. Completion-only earning and no restoration of spent points remain unchanged.
+5. One booking-request email contains the schedule and payment instructions. Member payment documents stay on-platform. For a guest, each payment or refund queues a receipt to Iris and individual completion queues the invoice to Iris for forwarding. Sign-in emails are separate. Remove scheduled T-3 lifecycle emails and reminder machinery; display dates and overdue amounts directly.
+6. Points discounts reduce only the final payment, capped at that payment and the existing 20% booking-price limit. Deposit amounts never change. Redemption remains instructor-controlled, once per booking before payment. Individual completion fixes the award. Decision #54 later approved operator-cancellation restoration, which remains pending.
 7. Diver withdrawal, nonpayment cancellation or no-show: retain paid deposit portions and refund paid final-payment portions. Operator cancellation: refund all payments. For postponement, accept new dates or exit with a full refund. Iris records which reason applies and records refunds after making them externally.
 
 8. **Completion requires full payment after the points discount** (owner confirmed 2026-11-23). Iris still explicitly confirms participation after the trip ends; final payment does not automatically complete a booking. Award points once on completion from eligible net cash.
@@ -33,7 +33,7 @@ See [the UI proposal](MULTI-DEPOSIT-UI-PROPOSAL.md) for screen-by-screen changes
 
 Show the full schedule with amounts, dates and payment progress. Show the applied points discount separately, the adjusted final payment, total paid and total remaining. A discount is not a cash payment. Deposits must visibly remain unchanged after redemption.
 
-The booking summary presents the schedule and a required acknowledgment of non-refundable deposits, qualified by the operator-cancellation exception and linked policy. Each recorded payment creates an accessible receipt showing payment amount, stages covered and running totals. Iris can access invoices/receipts anytime; the diver's invoice appears after completion. Neither document is emailed.
+The booking summary presents the schedule and a required acknowledgment of non-refundable deposits, qualified by the operator-cancellation exception and linked policy. Each recorded payment creates an accessible receipt showing payment amount, stages covered and running totals. Iris can access invoices/receipts anytime; the diver's invoice appears after completion. For guest bookings, Iris receives each receipt by email when recorded and the invoice at individual completion.
 
 ## Data and calculation design — implementation recommendations
 

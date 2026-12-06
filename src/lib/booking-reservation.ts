@@ -1,3 +1,4 @@
+import { isScheduledDeparture } from './trip-sales'
 import { createHash, randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { transactionDb } from '../db'
@@ -6,7 +7,7 @@ import { buildTripStages, SLOT_STATUSES } from './trip-display'
 import { localCalendarDate, parseMoneyMinor, type StageInput } from './payment-schedule'
 
 type BookingRequest = {
-  userId: string; customerId: string; slug: string; operationKey: string; acceptedOffer: string; name: string
+  userId: string | null; customerId: string | null; guestEmail?: string; slug: string; operationKey: string; acceptedOffer: string; name: string
   refundVersionId: string; termsVersionId: string; declarations: Record<string, unknown>; equipment: Record<string, unknown>
 }
 export type ReservationResult =
@@ -24,16 +25,21 @@ export function offerFingerprint(trip: Pick<typeof trips.$inferSelect, 'id' | 'c
 
 export async function reserveTripBooking(database: NonNullable<typeof transactionDb>, request: BookingRequest): Promise<ReservationResult> {
   const { customerId, userId, slug, operationKey, acceptedOffer, refundVersionId, termsVersionId } = request
-  const intent = fingerprint([customerId, slug, acceptedOffer, refundVersionId, termsVersionId, request.name, request.declarations, request.equipment])
+  const intent = fingerprint([request.guestEmail ?? customerId, slug, acceptedOffer, refundVersionId, termsVersionId, request.name, request.declarations, request.equipment])
   return database.transaction(async tx => {
     const [trip] = await tx.select().from(trips).where(eq(trips.slug, slug)).for('update')
     if (!trip) return { status: 'trip_unavailable' }
-    const [owner] = await tx.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.userId, userId))).for('update')
-    if (!owner || owner.mergedInto) return { status: 'unauthenticated' }
+    let email = request.guestEmail
+    if (customerId && userId) {
+      const [owner] = await tx.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.userId, userId))).for('update')
+      if (!owner || owner.mergedInto || email) return { status: 'unauthenticated' }
+      email = owner.email.toLowerCase()
+    } else if (customerId || userId || !email) return { status: 'unauthenticated' }
 
     const [existing] = await tx.select().from(bookings).where(eq(bookings.requestOperationKey, operationKey)).for('update')
     if (existing) {
-      if (existing.customerId !== customerId || existing.productId !== trip.id) return { status: 'invalid' }
+      const sameDiver = request.guestEmail ? existing.guestEmail === request.guestEmail : !existing.guestEmail && existing.customerId === customerId
+      if (!sameDiver || existing.productId !== trip.id) return { status: 'invalid' }
       const [accepted] = await tx.select({ meta: auditLog.meta }).from(auditLog)
         .where(and(eq(auditLog.entity, 'booking'), eq(auditLog.entityId, existing.id), eq(auditLog.action, 'booking_policy_accepted')))
       if (accepted?.meta?.fingerprint !== intent) return { status: 'invalid' }
@@ -42,12 +48,12 @@ export async function reserveTripBooking(database: NonNullable<typeof transactio
         stages: stages.map(s => ({ id: s.id, position: s.position as StageInput['position'], kind: s.kind, dueDate: s.dueDate, amountMinor: parseMoneyMinor(s.amount) })) }
     }
 
-    if (!trip.published || trip.status !== 'open' || !trip.travelStart ||
+    if (!isScheduledDeparture(trip) || !trip.published || trip.status !== 'open' || !trip.travelStart ||
         localCalendarDate(new Date(), trip.departureTimezone) >= localCalendarDate(trip.travelStart, trip.departureTimezone)) {
       return { status: 'trip_unavailable' }
     }
-    const [capacity] = await tx.select({ count: sql<number>`count(*)::int`, sameDiver: sql<boolean>`coalesce(bool_or(${bookings.customerId} = ${customerId}),false)` })
-      .from(bookings).where(and(eq(bookings.productType, 'trip'), eq(bookings.productId, trip.id), inArray(bookings.status, SLOT_STATUSES.slice())))
+    const [capacity] = await tx.select({ count: sql<number>`count(*)::int`, sameDiver: sql<boolean>`coalesce(bool_or(${bookings.customerId} = ${customerId} OR ${bookings.guestEmail} = ${email} OR lower(${customers.email}) = ${email}),false)` })
+      .from(bookings).leftJoin(customers, eq(customers.id, bookings.customerId)).where(and(eq(bookings.productType, 'trip'), eq(bookings.productId, trip.id), inArray(bookings.status, SLOT_STATUSES.slice())))
     if (capacity.sameDiver) return { status: 'already_booked' }
     if (capacity.count >= trip.capacity) return { status: 'trip_full' }
 
@@ -68,7 +74,7 @@ export async function reserveTripBooking(database: NonNullable<typeof transactio
     const stages = offer.map(stage => ({ ...stage, id: bookingId + '-S' + stage.position }))
     const acceptedAt = new Date()
     await tx.insert(bookings).values({
-      id: bookingId, customerId, productId: trip.id, productType: 'trip', status: 'awaiting_deposit', eligibilityStatus: 'approved',
+      id: bookingId, guestEmail: request.guestEmail, customerId, productId: trip.id, productType: 'trip', status: 'awaiting_deposit', eligibilityStatus: 'approved',
       originalPriceAmount: trip.priceAmount, departureTimezone: trip.departureTimezone, currency: trip.currency,
       requestOperationKey: operationKey, acceptedAt, policyVersionId: refundVersionId, declarations: { ...request.declarations, name: request.name }, equipment: request.equipment,
       depositAmount: deposits[0].amount, balanceAmount: ((parseMoneyMinor(trip.priceAmount) - stages[0].amountMinor) / 100).toFixed(2), pointsDiscountAmount: '0',

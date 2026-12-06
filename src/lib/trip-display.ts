@@ -1,3 +1,4 @@
+import type { SalesMode } from './trip-sales'
 import { localCalendarDate, parseMoneyMinor, validatePaymentSchedule, type StageInput } from './payment-schedule'
 
 export type Locale = 'en' | 'zh'
@@ -77,8 +78,10 @@ export function deriveDisplay(facts: TripFacts, locale: Locale, deposits: TripDe
   let travelDates = ''
   let duration = ''
   if (start && end) {
-    const sy = start.getUTCFullYear(), sm = start.getUTCMonth(), sd = start.getUTCDate()
-    const ey = end.getUTCFullYear(), em = end.getUTCMonth(), ed = end.getUTCDate()
+    const civilStart = new Date(localCalendarDate(start,facts.departureTimezone)+'T00:00:00Z')
+    const civilEnd = new Date(localCalendarDate(end,facts.departureTimezone)+'T00:00:00Z')
+    const sy = civilStart.getUTCFullYear(), sm = civilStart.getUTCMonth(), sd = civilStart.getUTCDate()
+    const ey = civilEnd.getUTCFullYear(), em = civilEnd.getUTCMonth(), ed = civilEnd.getUTCDate()
     if (locale === 'zh') {
       travelDates = sy === ey && sm === em
         ? `${sy}年${sm + 1}月${sd}–${ed}日`
@@ -88,7 +91,7 @@ export function deriveDisplay(facts: TripFacts, locale: Locale, deposits: TripDe
         ? `${sd}–${ed} ${MONTHS_EN[sm]} ${sy}`
         : `${sd} ${MONTHS_EN[sm]}${ey === sy ? '' : ` ${sy}`} – ${ed} ${MONTHS_EN[em]} ${ey}`
     }
-    const days = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1)
+    const days = Math.max(1, Math.round((civilEnd.getTime() - civilStart.getTime()) / 86_400_000) + 1)
     const nights = Math.max(0, days - 1)
     duration = locale === 'zh' ? `${days}天${nights}夜` : `${days} ${days === 1 ? 'day' : 'days'} / ${nights} ${nights === 1 ? 'night' : 'nights'}`
   }
@@ -201,6 +204,7 @@ export function slugify(title: string): string {
 /** Full trip row as passed to client editors (dates ISO-serialized). */
 export type SerializedTrip = Omit<TripFacts, 'travelStart' | 'travelEnd'> & TripContent & {
   departureTimezone: string
+  salesMode: SalesMode
   locationKey: string
   diveSiteEn: string | null
   diveSiteZh: string | null
@@ -235,8 +239,10 @@ export type SerializedTrip = Omit<TripFacts, 'travelStart' | 'travelEnd'> & Trip
 }
 
 /** Launch state shown in the portal list, derived without manual status flips. */
-export function tripDisplayState(trip: { status: string; published: boolean }, consumed: number, capacity: number):
+export function tripDisplayState(trip: { status: string; published: boolean; salesMode?: SalesMode }, consumed: number, capacity: number):
   { key: string; en: string; zh: string; tone: 'pending' | 'ok' | 'bad' | 'neutral' } {
+  if (trip.salesMode === 'on_demand' && trip.published) return {key:'on_request',en:'On request',zh:'按需安排',tone:'pending'}
+  if (trip.salesMode === 'historical_demo') return {key:'historical_demo',en:'Historical sample',zh:'历史示例',tone:'neutral'}
   if (trip.status === 'cancelled') return { key: 'cancelled', en: 'Cancelled', zh: '已取消', tone: 'bad' }
   if (trip.status === 'draft') return { key: 'draft', en: 'Draft', zh: '草稿', tone: 'neutral' }
   if (!trip.published) return { key: 'closed', en: 'Closed', zh: '已关闭', tone: 'neutral' }

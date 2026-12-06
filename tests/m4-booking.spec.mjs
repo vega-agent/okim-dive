@@ -1,4 +1,5 @@
-import { test as baseTest, expect } from '@playwright/test';
+import { scheduledTripTest } from './support/scheduled-trip.mjs'
+import { expect } from '@playwright/test';
 import { config } from 'dotenv';
 import { neon } from '@neondatabase/serverless';
 import { createHash, randomUUID } from 'node:crypto';
@@ -9,29 +10,9 @@ import { createHash, randomUUID } from 'node:crypto';
 // and opening the real callback URL — no test backdoors in app code.
 config({ path: '.env.local' });
 const sql = neon(process.env.DATABASE_URL);
+const test = scheduledTripTest(sql, {requireSuppressedEmail:true});
 const SECRET = process.env.AUTH_SECRET;
 const BASE = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3100';
-const TRIP = 'tioman-reef-weekend';
-
-const test = baseTest.extend({
-  tripSlug: async ({}, use) => {
-    if (process.env.OKIM_DISABLE_EMAILS !== '1' || process.env.AUTH_URL !== BASE ||
-        !['http://localhost:3100','http://127.0.0.1:3100'].includes(BASE)) throw Error('Use the email-suppressed loopback preview')
-    const id = 'm4-trip-' + randomUUID()
-    try {
-      await sql.transaction([
-        sql`INSERT INTO trips(id,slug,title_en,title_zh,status,published,sample,price_amount,deposit_type,deposit_value,
-          balance_due_date,capacity,travel_start,travel_end)
-          VALUES (${id},${id},'Sample booking trip','示例预订行程','open',true,true,1200,'fixed',360,current_date+30,4,current_date+45,current_date+48)`,
-        sql`INSERT INTO trip_deposits(id,trip_id,sort,amount,due_date,due_days)
-          VALUES (${id+'-d1'},${id},0,360,current_date+10,35)`,
-      ])
-      await use(id)
-    } finally {
-      await sql.transaction([sql`DELETE FROM trip_deposits WHERE trip_id=${id}`, sql`DELETE FROM trips WHERE id=${id}`])
-    }
-  },
-})
 
 async function signInViaCallback(page, email, callbackUrl) {
   const raw = randomUUID();
@@ -86,18 +67,17 @@ async function cleanup(email) {
   ])
 }
 
-test('trip detail renders from DB with booking CTA, bilingual, 404 for unknown', async ({ page }) => {
-  const res = await page.goto(`/trips/${TRIP}`);
+test('trip detail renders from DB with booking CTA, bilingual, 404 for unknown', async ({ page, tripSlug }) => {
+  const res = await page.goto(`/trips/${tripSlug}`);
   expect(res?.status()).toBe(200);
-  await expect(page.locator('.hero-title')).toHaveText('Tioman Reef Weekend');
-  await expect(page.locator('.trip-badge')).toHaveText('Sample trip');
-  await expect(page.locator('.trip-dialog-footer a.btn')).toHaveAttribute('href', `/book/${TRIP}`);
-  await expect(page.locator('.trip-note-sample')).toContainText('SAMPLE CONTENT ONLY');
+  await expect(page.locator('.hero-title')).toHaveText('Sipadan scheduled fixture');
+  await expect(page.locator('.trip-badge')).toHaveText('Open');
+  await expect(page.locator('.trip-dialog-footer a.btn')).toHaveAttribute('href', `/book/${tripSlug}`);
 
   await page.evaluate(() => localStorage.setItem('okim-language', 'zh'));
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
-  await expect(page.locator('.hero-title')).toHaveText('刁曼岛珊瑚礁周末');
+  await expect(page.locator('.hero-title')).toHaveText('西巴丹定期测试行程');
   await expect(page.locator('.trip-dialog-footer a.btn')).toHaveText('预订此行程');
 
   const missing = await page.goto('/trips/does-not-exist');

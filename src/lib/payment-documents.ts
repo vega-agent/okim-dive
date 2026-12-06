@@ -18,7 +18,7 @@ function documentAccess(viewer: Viewer, completedOnly: boolean) {
 export async function readInvoice(db: Database, viewer: Viewer, bookingId: string) {
   return db.transaction(async tx => {
     const [row] = await tx.select({
-      number: invoices.number, issuedAt: invoices.issuedAt, customerName: customers.name, customerEmail: customers.email,
+      number: invoices.number, issuedAt: invoices.issuedAt, customerName: sql<string>`case when ${bookings.guestEmail} is not null then ${bookings.declarations}->>'name' else ${customers.name} end`, customerEmail: sql<string>`coalesce(${bookings.guestEmail}, ${customers.email})`,
       tripTitleEn: trips.titleEn, tripTitleZh: trips.titleZh, travelDatesEn: trips.travelDatesEn, travelDatesZh: trips.travelDatesZh, bookingStatus: bookings.status, policyVersion: policyVersions.version,
       tripId: trips.id, travelStart: trips.travelStart, travelEnd: trips.travelEnd, zone: trips.departureTimezone,
       header: { id: bookings.id, productType: bookings.productType, departureTimezone: bookings.departureTimezone,
@@ -26,7 +26,7 @@ export async function readInvoice(db: Database, viewer: Viewer, bookingId: strin
         pointsDiscountAmount: bookings.pointsDiscountAmount, cancellationKind: bookings.cancellationKind,
         refundEntitlementAmount: bookings.refundEntitlementAmount, refundBaselineAmount: bookings.refundBaselineAmount },
     }).from(invoices).innerJoin(bookings, eq(invoices.bookingId, bookings.id))
-      .innerJoin(customers, eq(customers.id, bookings.customerId)).innerJoin(trips, eq(trips.id, bookings.productId))
+      .leftJoin(customers, eq(customers.id, bookings.customerId)).innerJoin(trips, eq(trips.id, bookings.productId))
       .leftJoin(policyVersions, eq(policyVersions.id, bookings.policyVersionId))
       .where(and(eq(bookings.id, bookingId), eq(bookings.productType, 'trip'), documentAccess(viewer, true))).limit(1)
     if (!row) return null
@@ -71,7 +71,7 @@ function receiptFacts(raw: Record<string, unknown> | null, bookingId: string) {
 
 export async function readReceipt(db: Database, viewer: Viewer, paymentId: string) {
   const [row] = await db.select({ receiptNo: payments.receiptNo, bookingId: payments.bookingId, snapshot: payments.receiptSnapshot }).from(payments).innerJoin(bookings,eq(bookings.id,payments.bookingId))
-    .innerJoin(customers,eq(customers.id,bookings.customerId))
+    .leftJoin(customers,eq(customers.id,bookings.customerId))
     .where(and(eq(payments.id,paymentId), isNotNull(payments.verifiedAt), isNotNull(payments.receiptNo), documentAccess(viewer,false))).limit(1)
   if (!row?.receiptNo) return null
   const facts = receiptFacts(row.snapshot, row.bookingId)

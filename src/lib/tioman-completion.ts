@@ -1,0 +1,193 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { and, eq } from 'drizzle-orm'
+import { revalidatePath } from 'next/cache'
+import { transactionDb } from '@/db'
+import {
+  auditLog,
+  tiomanActivities as activities,
+  tiomanParticipants as participants,
+  tiomanOutcomes as outcomes,
+} from '@/db/schema'
+import { ensureTiomanEntitlement, reconcilePreviousDiverEmail } from './tioman-rewards'
+import { requireInstructor } from './portal-actions'
+import { IRIS_INSTRUCTOR_ID, lockInstructorCalendar, type CalendarTransaction } from './instructor-availability'
+import { InvalidTiomanCash, tiomanAccountColumns } from './tioman-finance'
+import { localCalendarDate } from './payment-schedule'
+import {
+  scheduleTiomanVisit,
+  pendingTiomanVisit,
+  markTiomanVisitDelivered,
+  verifyTiomanStartPayment,
+  cancelPendingTiomanVisit,
+} from './tioman-visits'
+
+function reject(field: string): never {
+  throw new InvalidTiomanCash(field)
+}
+
+/** Only a verified attendance event inserted by the outcome transaction can establish first completion. */
+export async function completeTiomanParticipant(
+  tx: CalendarTransaction,
+  participantId: string,
+  expectedRevision: number,
+  actor: string
+) {
+  const [fact] = await tx
+    .select({ recordedAt: outcomes.recordedAt, prior: participants.completedAt })
+    .from(outcomes)
+    .innerJoin(participants, eq(participants.id, outcomes.participantId))
+    .innerJoin(activities, eq(activities.id, outcomes.activityId))
+    .where(
+      and(
+        eq(outcomes.participantId, participantId),
+        eq(outcomes.outcome, 'complete'),
+        eq(outcomes.actorId, actor),
+        eq(outcomes.attendanceConfirmed, true),
+        eq(outcomes.version, expectedRevision + 1),
+        eq(activities.version, expectedRevision)
+      )
+    )
+  if (!fact) reject('attendanceConfirmed')
+  if (!fact.prior) {
+    await tx
+      .update(participants)
+      .set({ attendanceState: 'completed', completedAt: fact.recordedAt, completedBy: actor })
+      .where(eq(participants.id, participantId))
+    await ensureTiomanEntitlement(tx, participantId)
+  }
+  return fact.prior ?? fact.recordedAt
+}
+
+export { readTiomanCompletion } from './tioman-completion-facts'
+
+export async function commitTiomanOutcome(form: FormData) {
+  const actorId = await requireInstructor()
+  if (!transactionDb) throw Error('Database unavailable')
+  try {
+    const field = (key: string) => String(form.get(key) ?? '').trim()
+    const mutationKey = field('mutationKey')
+    if (!mutationKey || mutationKey.length > 128) reject('mutationKey')
+    const activityId = field('activityId'),
+      participantId = field('participantId'),
+      expectedVersion = Number(field('expectedVersion'))
+    const action = field('outcome') as typeof outcomes.$inferInsert.outcome
+    if (!['complete', 'no_show', 'needs_return', 'schedule_visit'].includes(action)) reject('outcome')
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) reject('expectedVersion')
+    const rawEmail = action === 'complete' ? form.get('participantEmail') : null
+    if (rawEmail !== null && typeof rawEmail !== 'string') reject('participantEmail')
+    const participantEmail = rawEmail?.trim()
+    if (participantEmail && (participantEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(participantEmail)))
+      reject('participantEmail')
+    const attendanceConfirmed = form.get('attendanceConfirmed') === 'on'
+    const reportConfirmed = form.get('reportConfirmed') === 'on'
+    const visitDelivered = form.get('visitDelivered') === 'on'
+    const fields = Array.from(form.entries())
+      .filter(([k]) => !k.startsWith('$ACTION_'))
+      .sort(([a], [b]) => a.localeCompare(b))
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([actorId, fields]))
+      .digest('hex')
+    const result = await transactionDb.transaction(async (tx) => {
+      await lockInstructorCalendar(tx)
+      const [prior] = await tx.select().from(outcomes).where(eq(outcomes.mutationKey, mutationKey))
+      if (prior) {
+        if (prior.fingerprint !== fingerprint) reject('mutationKey')
+        return {
+          status: 'saved' as const,
+          outcomeId: prior.id,
+          version: prior.version,
+          completedAt: prior.outcome === 'complete' ? prior.recordedAt.toISOString() : null,
+        }
+      }
+      const [activity] = await tx.select().from(activities).where(eq(activities.id, activityId)).for('update')
+      if (!activity) reject('activityId')
+      if (expectedVersion !== activity.version) return { status: 'stale' as const }
+      const [student] = await tx
+        .select({ id: participants.id, partyId: participants.partyId, email: participants.email, ...tiomanAccountColumns })
+        .from(participants)
+        .where(and(eq(participants.id, participantId), eq(participants.activityId, activityId)))
+        .for('update')
+      if (!student) reject('participantId')
+      if (['completed', 'no_show'].includes(student.attendanceState)) reject('attendanceState')
+      if (!['active', 'reschedule_required', 'partial_delivered'].includes(student.deliveryState))
+        reject('deliveryState')
+      const pending = await pendingTiomanVisit(tx, participantId)
+      if (action === 'schedule_visit') {
+        if (student.attendanceState !== 'needs_return' && student.deliveryState !== 'reschedule_required')
+          reject('attendanceState')
+        if (pending) reject('visit')
+        const saved = await scheduleTiomanVisit(tx, activity, student, form, actorId)
+        if (saved.status !== 'ready') return saved
+      } else {
+        if ((student.attendanceState === 'needs_return' || student.deliveryState === 'reschedule_required') && !pending)
+          reject('visit')
+        const startDay = pending?.startDay ?? activity.startDay
+        const endDay = pending?.endDay ?? activity.endDay
+        if (localCalendarDate(new Date(), 'Asia/Kuala_Lumpur') < endDay) reject('endDay')
+        if ((pending?.instructorId ?? activity.instructorId) !== IRIS_INSTRUCTOR_ID && !reportConfirmed)
+          reject('reportConfirmed')
+        if (action === 'no_show') {
+          if (pending) await cancelPendingTiomanVisit(tx, participantId)
+          await tx
+            .update(participants)
+            .set({ attendanceState: 'no_show', placeSecuredAt: null })
+            .where(eq(participants.id, participantId))
+        } else {
+          if (!attendanceConfirmed) reject('attendanceConfirmed')
+          if (student.outstandingMinor) reject('outstanding')
+          if (student.refundDueMinor) reject('refundDue')
+          if (action === 'needs_return' && activity.kind === 'fun_dive') reject('outcome')
+          if (pending && !visitDelivered) reject('visitDelivered')
+          if (!(await verifyTiomanStartPayment(tx, participantId, startDay, student.feeMinor))) reject('paymentAtStart')
+          if (pending) await markTiomanVisitDelivered(tx, pending.id)
+          if (action === 'needs_return')
+            await tx
+              .update(participants)
+              .set({ attendanceState: 'needs_return' })
+              .where(eq(participants.id, participantId))
+        }
+      }
+      const outcomeId = randomUUID(),
+        version = activity.version + 1,
+        recordedAt = new Date()
+      await tx
+        .insert(outcomes)
+        .values({
+          id: outcomeId,
+          activityId,
+          participantId,
+          actorId,
+          mutationKey,
+          fingerprint,
+          outcome: action,
+          version,
+          attendanceConfirmed,
+          reportConfirmed,
+          visitDelivered,
+          recordedAt,
+        })
+      if (participantEmail && participantEmail !== student.email) {
+        await tx.update(participants).set({email:participantEmail}).where(eq(participants.id,participantId))
+        await tx.insert(auditLog).values({
+          id:randomUUID(), actorUserId:actorId, action:'tioman_participant_email_corrected',
+          entity:'tioman_participant', entityId:participantId, meta:{ before:student.email, after:participantEmail },
+        })
+      }
+      const previousEmail = student.email?.trim().toLowerCase()
+      if (participantEmail && previousEmail && previousEmail !== participantEmail.toLowerCase())
+        await reconcilePreviousDiverEmail(tx, activityId, previousEmail)
+      const completedAt =
+        action === 'complete' ? await completeTiomanParticipant(tx, participantId, expectedVersion, actorId) : null
+      await tx.update(activities).set({ version }).where(eq(activities.id, activityId))
+      return { status: 'saved' as const, outcomeId, version, completedAt: completedAt?.toISOString() ?? null }
+    })
+    if (result.status === 'saved') {
+      revalidatePath('/portal')
+      revalidatePath('/myokim')
+    }
+    return result
+  } catch (error) {
+    if (error instanceof InvalidTiomanCash) return { status: 'invalid' as const, field: error.field }
+    throw error
+  }
+}

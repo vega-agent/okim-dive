@@ -7,6 +7,7 @@
  */
 import { config } from 'dotenv'
 config({ path: '.env.local' })
+import { requireHistoricalReefDemo } from './trip-catalog-identity.ts'
 import { neon } from '@neondatabase/serverless'
 
 const sql = neon(process.env.DATABASE_URL!)
@@ -24,10 +25,14 @@ async function clean() {
   await sql`DELETE FROM payment_claims WHERE id LIKE '%DEMO%'`
   await sql`DELETE FROM invoices WHERE id LIKE '%DEMO%'`
   await sql`DELETE FROM bookings WHERE id LIKE '%DEMO%'`
-  await sql`DELETE FROM trips WHERE id = 'TRP-DEMO-01'`
+  await sql`DELETE FROM trips WHERE id = 'TRP-DEMO-01' AND slug='tioman-demo-past' AND sample AND sales_mode='historical_demo'`
 }
 
 async function main() {
+  await requireHistoricalReefDemo(sql)
+  const [collision] = await sql`select id from trips where (id = 'TRP-DEMO-01' or slug = 'tioman-demo-past')
+    and not (id = 'TRP-DEMO-01' and slug = 'tioman-demo-past' and sample and sales_mode='historical_demo')`
+  if (collision) throw new Error('Past demo trip identity belongs to a different record')
   const ACTOR = (await sql`SELECT id FROM users WHERE email = 'jeff.mailme@gmail.com'`)[0]?.id
   if (!ACTOR) throw new Error('Jeff user row missing — sign in once first')
 
@@ -35,8 +40,8 @@ async function main() {
   if (process.argv.includes('--clean')) { console.log('DEMO rows removed'); return }
 
   // Past sample trip (unpublished — keeps the public /trips list clean).
-  await sql`INSERT INTO trips (id, slug, status, currency, price_amount, deposit_type, deposit_value, balance_due_days, capacity, rm_rate, travel_start, travel_end, title_en, title_zh, travel_dates_en, travel_dates_zh, published, sample)
-  VALUES ('TRP-DEMO-01', 'tioman-demo-past', 'completed', 'MYR', 1000, 'percent', 30, 30, 8, 1, ${iso(new Date('2026-10-09T16:00:00Z'))}, ${iso(new Date('2026-10-11T16:00:00Z'))}, 'Tioman Reef Weekend — Past Demo', '刁曼岛珊瑚礁周末——往期示例', '9–11 Oct 2026', '2026年10月9–11日', false, true)`
+  await sql`INSERT INTO trips (id, slug, sales_mode, status, currency, price_amount, deposit_type, deposit_value, balance_due_days, capacity, rm_rate, travel_start, travel_end, title_en, title_zh, travel_dates_en, travel_dates_zh, published, sample)
+  VALUES ('TRP-DEMO-01', 'tioman-demo-past', 'historical_demo', 'completed', 'MYR', 1000, 'percent', 30, 30, 8, 1, ${iso(new Date('2026-10-09T16:00:00Z'))}, ${iso(new Date('2026-10-11T16:00:00Z'))}, 'Tioman Reef Weekend — Past Demo', '刁曼岛珊瑚礁周末——往期示例', '9–11 Oct 2026', '2026年10月9–11日', false, true)`
 
   const declarations = JSON.stringify({ certification: 'Open Water (demo)', loggedDives: 25, insurance: true, medical: 'None declared (demo)', emergencyContact: 'Demo contact +60 12-345 6789' })
   const rules = { earnRate: 1, redeemValue: 0.05, expiryMonths: 12, capPct: 20, rounding: 'floor_per_payment', confirmation: 'aggregate_verified_cash', restoration: 'none', availableAfterCompletion: true }

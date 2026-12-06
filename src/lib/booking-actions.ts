@@ -1,18 +1,19 @@
 'use server'
 
-import { auth, signIn } from '@/auth'
+import { auth, signIn, maySignIn } from '@/auth'
 import { db, transactionDb } from '@/db'
-import { auditLog, bookings, customers, signupNames, trips } from '@/db/schema'
-import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm'
+import { auditLog, bookings, customers, trips } from '@/db/schema'
+import { and, eq, isNull, ne, sql } from 'drizzle-orm'
 import { randomUUID } from 'crypto'
 import { parseEquipment } from './diver-equipment'
+import { isScheduledDeparture } from './trip-sales'
 import { reserveTripBooking, type ReservationResult } from './booking-reservation'
 import { revalidatePath } from 'next/cache'
 import { attemptBookingAcknowledgment, type AcknowledgmentStatus } from './booking-notifications'
 import { localEmailsDisabled } from './local-email-gate'
 import { sendDepositPromptEmail } from './emails'
 
-export type MagicLinkResult = { status: 'sent' | 'cooldown' | 'rate_limited' | 'name_taken' | 'error' }
+export type MagicLinkResult = { status: 'sent' | 'cooldown' | 'rate_limited' | 'error' }
 type CreatedReservation = Extract<ReservationResult, { status: 'created' }>
 export type BookingResult = Exclude<ReservationResult, CreatedReservation> | (CreatedReservation & { acknowledgment: AcknowledgmentStatus }) | { status: 'error' }
 
@@ -55,40 +56,15 @@ export async function setCustomerName(formData: FormData): Promise<NameSetupResu
   return { status: 'saved' }
 }
 
-// Email-step detection (owner decision 2026-11-21): new emails — and existing
-// customers whose name is still pending — capture a unique name right here,
-// not on a separate page. The name is stashed and applied at diver creation.
-export async function checkSignupEmail(email: string): Promise<{ status: 'existing' | 'needs_name' | 'invalid' }> {
+export async function requestMagicLink(email: string, slug: string): Promise<MagicLinkResult> {
   const clean = email.trim().toLowerCase()
-  if (!EMAIL_RE.test(clean) || !db) return { status: 'invalid' }
-  const [customer] = await db.select({ name: customers.name }).from(customers).where(eq(customers.email, clean)).limit(1)
-  return { status: customer && customer.name !== '' ? 'existing' : 'needs_name' }
-}
-
-async function nameIsFree(name: string, excludeEmail?: string): Promise<boolean> {
-  const lower = name.toLowerCase()
-  const clash = await db!.select({ id: customers.id }).from(customers).where(sql`lower(${customers.name}) = ${lower}`).limit(1)
-  if (clash.length) return false
-  // Unconsumed stashes older than 24h never block a name (magic links live 15 min).
-  const fresh = new Date(Date.now() - 86_400_000)
-  const stashClash = await db!.select({ email: signupNames.email }).from(signupNames)
-    .where(and(sql`lower(${signupNames.name}) = ${lower}`, gt(signupNames.createdAt, fresh), excludeEmail ? ne(signupNames.email, excludeEmail) : undefined)).limit(1)
-  return stashClash.length === 0
-}
-
-export async function requestMagicLink(email: string, slug: string, name?: string): Promise<MagicLinkResult> {
-  const clean = email.trim().toLowerCase()
-  if (!EMAIL_RE.test(clean) || !slug) return { status: 'error' }
-  const trimmedName = (name ?? '').trim().slice(0, 200)
-  if (trimmedName) {
-    if (trimmedName.length < 2) return { status: 'error' }
-    if (!db || !(await nameIsFree(trimmedName, clean))) return { status: 'name_taken' }
-    await db.insert(signupNames).values({ email: clean, name: trimmedName })
-      .onConflictDoUpdate({ target: signupNames.email, set: { name: trimmedName, createdAt: new Date() } })
-  }
+  if (!EMAIL_RE.test(clean) || !slug || !db) return { status: 'error' }
+  const [trip] = await db.select().from(trips).where(and(eq(trips.slug,slug),eq(trips.published,true))).limit(1)
+  if (!trip || trip.status !== 'open' || !isScheduledDeparture(trip)) return { status: 'error' }
+  if (!(await maySignIn(clean))) return { status: 'sent' }
   try {
-    await signIn('resend', { email: clean, redirectTo: `/book/${slug}`, redirect: false })
-    return { status: 'sent' }
+    const result = await signIn('resend', { email: clean, redirectTo: `/book/${slug}`, redirect: false })
+    return { status: new URL(result).pathname.endsWith('/verify-request') ? 'sent' : 'error' }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (message.includes('EMAIL_COOLDOWN')) return { status: 'cooldown' }
@@ -102,7 +78,11 @@ export async function createBooking(slug: string, formData: FormData): Promise<B
   const session = await auth()
   const userId = session?.user?.id
   const customerId = session?.user?.customerId
-  if (!userId || !customerId || !db || !transactionDb) return { status: 'unauthenticated' }
+  const guest = formData.get('mode') === 'guest'
+  if (guest && session?.user) return { status: 'invalid' }
+  const guestEmail = guest ? String(formData.get('guestEmail') ?? '').trim().toLowerCase() : undefined
+  if (guestEmail !== undefined && (!EMAIL_RE.test(guestEmail) || /[<>,;"]/.test(guestEmail) || guestEmail.length > 254)) return { status: 'invalid' }
+  if ((!guestEmail && (!userId || !customerId)) || !db || !transactionDb) return { status: 'unauthenticated' }
   let equipment
   try { equipment = parseEquipment(JSON.parse(String(formData.get('equipment')))) } catch { return { status: 'invalid' } }
   if (!equipment) return { status: 'invalid' }
@@ -129,7 +109,7 @@ export async function createBooking(slug: string, formData: FormData): Promise<B
   let result: ReservationResult
   try {
     result = await reserveTripBooking(transactionDb, {
-      customerId, userId, slug, operationKey, acceptedOffer: text('acceptedOffer', 100), name,
+      customerId: customerId ?? null, userId: userId ?? null, guestEmail, slug, operationKey, acceptedOffer: text('acceptedOffer', 100), name,
       refundVersionId: text('refund_version_id', 200), termsVersionId, equipment,
       declarations: { certLevel, certAgency: text('cert_agency', 100), agencyOther: text('agency_other', 100),
         levelOther: text('level_other', 100), loggedDives, insurance, medical, emergencyName, emergencyPhone, dob,
@@ -156,11 +136,11 @@ export async function createBooking(slug: string, formData: FormData): Promise<B
       return meta?.acceptedByProvider === true ? 'provider_accepted' : 'unconfirmed'
     },
     async send(booking) {
-      const [recipient] = await database.select({ email: customers.email, name: customers.name, storedLocale: customers.locale,
-        titleEn: trips.titleEn, titleZh: trips.titleZh }).from(customers).innerJoin(trips, eq(trips.slug, slug)).where(eq(customers.id, customerId))
-      const mailLocale = recipient.storedLocale === 'zh' ? 'zh' : 'en'
-      return sendDepositPromptEmail({ to: recipient.email, locale: mailLocale, customerName: recipient.name,
-        tripTitle: mailLocale === 'zh' ? recipient.titleZh || recipient.titleEn : recipient.titleEn,
+      const [trip] = await database.select().from(trips).where(eq(trips.slug, slug))
+      const [member] = customerId ? await database.select().from(customers).where(eq(customers.id, customerId)) : []
+      const mailLocale = member?.locale ?? locale
+      return sendDepositPromptEmail({ to: guestEmail ?? member!.email, guest: !!guestEmail, locale: mailLocale, customerName: member?.name ?? name,
+        tripTitle: mailLocale === 'zh' ? trip.titleZh || trip.titleEn : trip.titleEn,
         bookingId: booking.bookingId, currency: booking.currency, stages: booking.stages })
     },
     async recordOutcome(id, outcome) {

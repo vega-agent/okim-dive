@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { trips, bookings, bookingStages, customers, settings, auditLog } from '../src/db/schema.ts'
 import { actionForm, withLocalTripActions } from './support/local-payment-db.mjs'
 
@@ -61,5 +61,42 @@ test('trip settings freeze the rate at creation, require bilingual content and p
     expect(audits.filter(row => row.action === 'settings_updated').map(row => row.meta.key).sort()).toEqual([
       'default_rm_rate', 'default_rm_rate', 'instructor_emails', 'payment_instructions', 'points_rules',
     ])
+  })
+})
+
+
+test('changing the redemption unit preserves legacy settings and saves the rate with its audit', async () => {
+  await withLocalTripActions(async ({ tx, tripActions: actions }) => {
+    const previous = { earnRate: 2, redeemValue: 0.03, expiryMonths: 12, capPct: 20 }
+    await tx.insert(settings).values({ key: 'points_rules', value: previous })
+      .onConflictDoUpdate({ target: settings.key, set: { value: previous } })
+    const saved = async () => (await tx.select().from(settings).where(eq(settings.key, 'points_rules')))[0].value
+    const update = rate => actions.updateSettings(actionForm({
+      key: 'points_rules', expiryMonths: 12, capPct: 20, redeemPointsPerRm: rate,
+    }))
+    await update(String(1 / previous.redeemValue))
+    expect(await saved()).toEqual(previous)
+    // The test's outer transaction rolls back this trigger and both saved settings.
+    await tx.execute(sql`CREATE FUNCTION pg_temp.reject_points_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'Synthetic points audit failure'; END $$`)
+    await tx.execute(sql`CREATE TRIGGER reject_points_audit BEFORE INSERT ON audit_log
+      FOR EACH ROW WHEN (NEW.entity_id = 'points_rules') EXECUTE FUNCTION pg_temp.reject_points_audit()`)
+    await expect(update(3)).rejects.toThrow()
+    expect(await saved()).toEqual(previous)
+    await tx.execute(sql`DROP TRIGGER reject_points_audit ON audit_log`)
+    await update(3)
+    expect(await saved()).toEqual({ earnRate: 2, redeemPointsPerRm: 3, expiryMonths: 12, capPct: 20 })
+    const setEarning = earnRmPerPoint => actions.updateSettings(actionForm({ key: 'points_rules', earnRmPerPoint }))
+    await setEarning('2.50')
+    const savedRules = await saved()
+    expect(savedRules).toMatchObject({ earnRmPerPoint: 2.5, redeemPointsPerRm: 3, expiryMonths: 12, capPct: 20 })
+    const updates = () => tx.select().from(auditLog).where(eq(auditLog.entityId, 'points_rules'))
+    const audit = await updates()
+    expect(audit.some(row => row.meta.earnRmPerPoint === 2.5)).toBe(true)
+    for (const invalid of ['', '0', '-2', '0.001']) await expect(setEarning(invalid)).rejects.toThrow()
+    expect(await saved()).toEqual(savedRules)
+    expect(await updates()).toHaveLength(audit.length)
+    await update(5)
+    expect(await saved()).toMatchObject({ earnRmPerPoint: 2.5, redeemPointsPerRm: 5 })
   })
 })

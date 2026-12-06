@@ -4,7 +4,7 @@ This is the concise implementation guide for all agents. Start with `AGENTS.md`;
 
 ## Before editing
 
-1. Inspect the current source, data, and rendered page.
+1. Read `docs/STATUS.md` for current work and pending decisions, then inspect the current source, data, ownership notes and rendered page.
 2. Read `docs/design/OKIM-DIVE-VIBE.md` for every content, UX, page, or image task.
 3. Read `docs/design/CONTENT-REVIEW-CHECKLIST.md` for copy/content changes.
 4. Read `docs/design/BRAND-GUIDE.md` and `docs/design/DESIGN-SYSTEM.md` for visual, layout, or bilingual/i18n changes — including §13 (app surfaces) and §14 (locale handling, stacking-context rule). Audit the rendered result against them; never hardcode "English / 中文" literals.
@@ -33,7 +33,7 @@ This is the concise implementation guide for all agents. Start with `AGENTS.md`;
 
 ## Structure and visual guardrails
 
-- Preserve the six-page static structure unless an approved user or business need requires otherwise.
+- Preserve the six public marketing pages and the approved Next.js booking, My Okim, policy and instructor routes defined in MVP-SPEC.md.
 - Use one hero title plus one concise supporting line.
 - Prefer title-only section headings unless supporting copy adds information.
 - Do not add decorative kickers, separator lines, cards, badges, icons, or paragraphs without a clear purpose.
@@ -44,7 +44,7 @@ This is the concise implementation guide for all agents. Start with `AGENTS.md`;
 - Content: run the content checklist; check duplicates, page ownership, unsupported claims, English, and Simplified Chinese.
 - Visual: inspect rendered desktop and mobile states, alignment, wrapping, spacing, contrast, focus, and overflow; use independent UI/UX review for substantial changes.
 - Bilingual: run the CJK-scan specs (tests/m6-policies.spec.mjs, tests/m6-my-okim.spec.mjs) and rendered EN/CN desktop/mobile checks per DESIGN-SYSTEM §14; verify visibility with screenshots or elementFromPoint, not DOM presence alone.
-- Run the repository's lint, build, UI tests, and `git diff --check`.
+- Run lint, typecheck, build, scoped UI checks and `git diff --check` as appropriate to application changes. Full-suite execution requires the quiet window and owner go-ahead in AGENTS.md; coordinate shared builds. Documentation-only edits need source/link checks and `git diff --check`, not live-service tests.
 - Do not claim completion from source inspection or automated tests alone.
 
 When facts or scope are unclear, ask rather than infer.

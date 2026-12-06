@@ -35,7 +35,7 @@ export function reviewRows() {
   }
   for (const t of tours) {
     const price=t.stages.reduce((s,[m])=>s+m,0), finalDate=t.stages[t.stages.length-1][1]
-    add('trips',{id:t.id,slug:t.id.toLowerCase(),status:t.past?'completed':'open',published:false,sample:true,title_en:t.en,title_zh:t.zh,
+    add('trips',{id:t.id,slug:t.id.toLowerCase(),sales_mode:'historical_demo',status:t.past?'completed':'open',published:false,sample:true,title_en:t.en,title_zh:t.zh,
       departure_timezone:zone,location_key:'malaysia',location_en:'Tioman Island',location_zh:'刁曼岛',travel_start:t.depart,travel_end:t.end,
       price_amount:money(price),currency:'MYR',rm_rate:1,deposit_type:'fixed',deposit_value:money(t.stages[0][0]),balance_due_date:finalDate,
       balance_due_days:finalDate?daysBetween(t.depart,finalDate):0,capacity:8,min_participants:1})

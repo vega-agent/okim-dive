@@ -58,7 +58,7 @@ export default function TripsGrid({ trips }: { trips: Trip[] }) {
       </div>
       <div class="trip-dialog-footer">
         <p class="trip-note${isSample ? ' trip-note-sample' : ''}">${escapeHtml(trip.notes)}</p>
-        <a class="btn btn-primary" href="/contact">${escapeHtml(trip.inquiryLabel)}</a>
+        <a class="btn btn-primary" href="${escapeHtml(trip.enquiryHref)}">${escapeHtml(trip.inquiryLabel)}</a>
       </div>`
       dialog.setAttribute('aria-labelledby', 'trip-dialog-title')
       dialog.setAttribute('aria-describedby', 'trip-dialog-summary')

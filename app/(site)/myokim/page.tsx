@@ -1,5 +1,5 @@
 import AccountSignIn from '@/components/account-sign-in'
-import { spendablePoints } from '@/lib/points-accounting'
+import { readEarnRmPerPoint, spendablePoints } from '@/lib/points-accounting'
 // M6: My Okim — customer area (MVP-SPEC §10), tabbed per owner revision:
 // Upcoming trips (default) / Past trips (compact) / Points / Profile.
 // Bookings and points are read-only — changes go through Iris. Profile details
@@ -9,8 +9,11 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { auth } from '@/auth'
-import { db } from '@/db'
-import { auditLog, customers, invoices, messageReads, pointsLedger, tripMessages, trips } from '@/db/schema'
+import { db, transactionDb } from '@/db'
+import { claimGuestPoints } from '@/lib/overseas-guest-claims'
+import { claimEligibleTiomanAwards } from '@/lib/tioman-rewards'
+import { readIssuedTiomanLots } from '@/lib/tioman-issued-lots'
+import { auditLog, customers, invoices, messageReads, pointsLedger, settings, tripMessages, trips } from '@/db/schema'
 import SiteFooter from '@/components/site-footer'
 import MyOkimView from '@/components/my-okim-view'
 import { Equipment, equipmentEditable } from '@/lib/diver-equipment'
@@ -27,16 +30,24 @@ export default async function MyOkimPage() {
   const session = await auth()
   if (!session?.user?.id) return <AccountSignIn area="myokim" />
   if (!session.user.customerId) redirect('/book')
-  if (!db) throw new Error('Database unavailable')
+  if (!db || !transactionDb) throw new Error('Database unavailable')
   const customerId = session.user.customerId
 
-  const [customerRows, book, ledgerRows] = await Promise.all([
-    db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.userId, session.user.id), isNull(customers.mergedInto))).limit(1),
-    readPaymentBooks({ customerId, userId: session.user.id }),
-    db.select().from(pointsLedger).where(eq(pointsLedger.customerId, customerId)).orderBy(desc(pointsLedger.createdAt)),
-  ])
-  const customer = customerRows[0]
+  const userId = session.user.id
+  const [customer] = await db.select().from(customers)
+    .where(and(eq(customers.id, customerId), eq(customers.userId, userId), isNull(customers.mergedInto))).limit(1)
   if (!customer) redirect('/book')
+
+  await transactionDb.transaction(tx => claimGuestPoints(tx, customer.email.trim().toLowerCase(), userId))
+  const [book, { ledgerRows, issued }, [pointsRules]] = await Promise.all([
+    readPaymentBooks({ customerId, userId }),
+    transactionDb.transaction(async tx => {
+      await claimEligibleTiomanAwards(tx, customerId, userId, new Date())
+      const ledgerRows = await tx.select().from(pointsLedger).where(eq(pointsLedger.customerId, customerId)).orderBy(desc(pointsLedger.createdAt))
+      return { ledgerRows, issued: await readIssuedTiomanLots(tx, ledgerRows) }
+    }),
+    db.select({ value: settings.value }).from(settings).where(eq(settings.key, 'points_rules')),
+  ])
 
   const { bookings: bookingRows, payments: paymentRows, summaries } = book
   const bookingIds = bookingRows.filter(b => b.status === 'completed').map(b => b.id)
@@ -58,17 +69,18 @@ export default async function MyOkimPage() {
   const invoiceByBooking = new Map(invoiceRows.map(i => [i.bookingId, i]))
 
   // Balance is always derived from the ledger (MVP-SPEC §7). "Available" mirrors
-  // the redemption gate: earned lots from completed bookings, unexpired, net of
-  // reversals/redemptions. Read-only: expiry is evaluated here, never written.
+  // the redemption gate for both completed overseas bookings and issued Tioman awards.
   const now = new Date()
   const completedIds = new Set(bookingRows.filter(b => b.status === 'completed').map(b => b.id))
-  const totalPoints = ledgerRows.reduce((sum, e) => sum + e.points, 0)
-  const availablePoints=spendablePoints(ledgerRows,completedIds,now).available
+  const { total: totalPoints, available: availablePoints } = spendablePoints(
+    ledgerRows, completedIds, now, issued.entitlementIds,
+  )
 
   const data = {
     customer: { id: customer.id, name: customer.name, email: customer.email, phone: customer.phone, diverProfile: customer.diverProfile },
     totalPoints,
     availablePoints,
+    earnRmPerPoint: readEarnRmPerPoint(pointsRules?.value),
     bookings: bookingRows.map(b => {
       const trip = b.productType === 'trip' ? tripById.get(b.productId) : undefined
       const summary = summaries.get(b.id) ?? null
@@ -121,6 +133,7 @@ export default async function MyOkimPage() {
       rmAmount: e.rmAmount,
       rateSnapshot: e.rateSnapshot,
       bookingId: e.bookingId,
+      tiomanKind: issued.kindByLot.get(e.id) ?? issued.kindByLot.get(e.sourceLotId ?? '') ?? null,
       expiresAt: e.expiresAt?.toISOString() ?? null,
       createdAt: e.createdAt.toISOString(),
     })),

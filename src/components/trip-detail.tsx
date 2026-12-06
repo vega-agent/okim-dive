@@ -17,6 +17,7 @@ export type TripDetailData = {
   currency: string
   stages: StageInput[]
   today: string
+  enquiryHref: string
   bookable: boolean
   capacity: number
   consumed: number
@@ -186,7 +187,7 @@ export default function TripDetail({ trip }: { trip: TripDetailData }) {
                   </section>
                 : bookable
                   ? <Link className="btn btn-primary" href={`/book/${trip.slug}`}>{t(L.book)}</Link>
-                  : <Link className="btn btn-primary" href="/contact">{t(L.ask)}</Link>}
+                  : <Link className="btn btn-primary" href={trip.enquiryHref}>{t(L.ask)}</Link>}
             </div>
             <p style={{ marginTop: '1.5rem' }}><Link className="text-link" href="/trips">{t(L.back)}</Link></p>
           </div>

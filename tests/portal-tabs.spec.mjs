@@ -94,9 +94,12 @@ test('Portal tabs, contextual payment and cancellation dialogs, booking filters 
 
 test('Trip editor has no Inquiries-only launch; Tioman stays On request', async ({ page }) => {
   await withReviewSession(page, async () => {
-    await page.goto('/portal/trips/TRP-001');
+    await page.goto('/portal')
+    await page.locator('#portal-tab-trips').click()
+    const listing = page.locator('.portal-trip-card').filter({has:page.getByRole('heading',{name:'Tioman Island Diving',exact:true})})
+    await listing.getByRole('link',{name:'Edit',exact:true}).click()
     const nav = page.locator('.trip-editor-nav');
-    await expect(nav.locator('button[name="state"][value="open"]')).toBeVisible();
+    await expect(nav.locator('button[name="state"][value="open"]')).toHaveCount(0);
     await expect(nav.locator('button[name="state"][value="inquiries"]')).toHaveCount(0);
     await expect(nav.getByRole('button', { name: /Inquiries only/ })).toHaveCount(0);
     await expect(page.locator('.trip-editor-title .status-badge')).toHaveText('On request');
@@ -106,7 +109,7 @@ test('Trip editor has no Inquiries-only launch; Tioman stays On request', async 
 
     await page.goto('/trips/tioman-on-request');
     await expect(page.locator('.trip-badge')).toHaveText('On request');
-    await expect(page.getByRole('link', { name: 'Ask about this trip', exact: true })).toHaveAttribute('href', '/contact');
+    await expect(page.getByRole('link', { name: 'Ask about this trip', exact: true })).toHaveAttribute('href', '/contact?interest=trip-tioman-island');
     await expect(page.getByRole('link', { name: 'Book this trip', exact: true })).toHaveCount(0);
   })
 })

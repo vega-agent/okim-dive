@@ -18,7 +18,7 @@ export default function AccountSignIn({ area }: { area: 'portal' | 'myokim' }) {
   const messages: Record<string, string> = {
     sent: instructor
       ? t('If this email has instructor access, you’ll receive a sign-in link. It expires in 15 minutes.', '如果此邮箱有教练权限，您将收到登录链接。链接在 15 分钟内有效。')
-      : t('Check your email for a sign-in link. It expires in 15 minutes.', '请查看邮箱中的登录链接。链接在 15 分钟内有效。'),
+      : t('Members and invited divers receive a sign-in link valid for 15 minutes.', '会员及受邀潜水员会收到登录链接，有效期为 15 分钟。'),
     invalid: zh ? '请输入有效的邮箱地址。' : 'Enter a valid email address.',
     wait: zh ? '请求过于频繁，请稍后再试。' : 'Please wait before requesting another link.',
     error: zh ? '登录链接发送失败，请重试。' : 'We couldn’t send the sign-in link. Please try again.',

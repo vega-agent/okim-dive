@@ -5,6 +5,7 @@
  * Reuses M5 locked rules: audit_log on every mutation, insertWithRetry for
  * sequential TRP ids, slot math per decision #22 (see trip-display.ts).
  */
+import { pointsValidityMonths } from './points-validity'
 import { db, transactionDb } from '@/db'
 import { auditLog, bookings, settings, trips, tripDeposits } from '@/db/schema'
 import { and, eq, inArray, sql } from 'drizzle-orm'
@@ -13,9 +14,12 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireInstructor } from '@/lib/portal-actions'
 import { activeBookingStatuses, cancelLockedBooking, lockActiveTripBookings } from './booking-lifecycle'
+import { readRedemptionRate, savedEarnRmPerPoint, savedRedemptionRate } from './points-accounting'
+import { isScheduledDeparture, isTiomanSite } from './trip-sales'
+import { checkDepartureDates, lockInstructorCalendar } from './instructor-availability'
 import { readLockedPaymentFacts } from './payment-queries'
 import { bookingRevisionList, parseMoneyMinor, localCalendarDate } from './payment-schedule'
-import { buildTripStages, DERIVED_FIELDS, deriveDisplay, publishBlockers, slugify, slotsConsumed, type Locale, type TripFacts } from '@/lib/trip-display'
+import { buildTripStages, DERIVED_FIELDS, deriveDisplay, publishBlockers, slugify, slotsConsumed, type Locale, type TripDeposit, type TripFacts } from '@/lib/trip-display'
 import { COUNTRIES, COUNTRY_KEYS, matchSite, type CountryKey } from '@/lib/locations'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -76,7 +80,7 @@ export async function createTrip(form: FormData) {
   const titleEn = text(form, 'titleEn', 200) || 'Untitled trip'
   const { id, slug } = await transactionDb.transaction(async tx => {
     const identity = await newTripIdentity(tx, slugify(titleEn))
-    await tx.insert(trips).values({ ...identity, titleEn, titleZh: '', locationKey: 'malaysia', status: 'draft', published: false,
+    await tx.insert(trips).values({ ...identity, salesMode:'scheduled', titleEn, titleZh: '', locationKey: 'malaysia', status: 'draft', published: false,
       currency: 'MYR', priceAmount: '0.00', depositType: 'fixed', depositValue: '0', capacity: 1, minParticipants: 1,
       rmRate: await defaultRmRate(tx), reqMedical: true, reqInsurance: false, sample: false })
     await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'trip_created', entity: 'trip', entityId: identity.id, meta: { slug: identity.slug, titleEn } })
@@ -129,13 +133,22 @@ export async function deleteDraft(form: FormData) {
 
 /* ---------- Settings (facts) ---------- */
 
+function scheduledDisplayColumns(facts: TripFacts, deposits: TripDeposit[]) {
+  const en = deriveDisplay(facts,'en',deposits)
+  const zh = deriveDisplay(facts,'zh',deposits)
+  return Object.fromEntries(DERIVED_FIELDS.flatMap(field => [[field+'En',en[field]], [field+'Zh',zh[field]]]))
+}
+
 export async function updateTripSettings(form: FormData) {
   const actor = await requireInstructor()
   if (!transactionDb) throw new Error('Database unavailable')
   const tripId = String(form.get('tripId') ?? '')
-  await transactionDb.transaction(async tx => {
+  const issue = await transactionDb.transaction(async tx => {
+    await lockInstructorCalendar(tx)
     const [trip] = await tx.select().from(trips).where(eq(trips.id, tripId)).for('update')
     if (!trip) throw new Error('Unknown trip / 行程不存在')
+    const expected = form.get('expectedUpdatedAt')
+    if (expected && expected !== trip.updatedAt.toISOString()) return {status:'stale'} as const
     if (trip.status === 'cancelled') throw new Error('Cancelled trips are read-only — duplicate to relaunch / 已取消行程只读，请复制后重新发布')
 
     const tripBookings = await tx.select({id:bookings.id,status:bookings.status}).from(bookings)
@@ -145,6 +158,9 @@ export async function updateTripSettings(form: FormData) {
 
     const countryKey = (COUNTRY_KEYS as string[]).includes(String(form.get('locationKey'))) ? String(form.get('locationKey')) as CountryKey : 'malaysia'
     const loc = COUNTRIES[countryKey]
+    if (trip.salesMode === 'scheduled' && isTiomanSite({diveSiteEn:text(form,'diveSiteEn',200),diveSiteZh:text(form,'diveSiteZh',200)})) {
+      return {status:'tioman_enquiry'} as const
+    }
     const currency = String(form.get('currency') ?? trip.currency)
     if (!(CURRENCIES as readonly string[]).includes(currency)) throw new Error('Invalid currency / 币种无效')
     const priceMinor = parseMoneyMinor(String(form.get('priceAmount') || '0'))
@@ -175,11 +191,29 @@ export async function updateTripSettings(form: FormData) {
     if (capacity < consumed) throw new Error(`Capacity cannot drop below ${consumed} held/confirmed slots / 名额不能低于已占用名额 ${consumed}`)
     if (minParticipants < 1 || minParticipants > capacity) throw new Error('Minimum participants must be between 1 and capacity / 最低成团人数须介于 1 与名额之间')
     const departureTimezone = loc.timezone
-    const travelStart = tripDate(form, 'travelStart')
-    const travelEnd = tripDate(form, 'travelEnd')
-    if (travelStart && travelEnd && travelEnd < travelStart) throw new Error('End date must be after start date / 结束日期必须晚于出发日期')
+    // Older rows can contain an evening UTC instant on the previous UTC date.
+    // An unchanged civil day must preserve that exact instant and its booking decisions.
+    const travelDate = (key: 'travelStart' | 'travelEnd') => {
+      const current = trip[key]
+      return current && form.get(key) === localCalendarDate(current,departureTimezone)
+        ? current : tripDate(form,key)
+    }
+    let travelStart = travelDate('travelStart')
+    let travelEnd = travelDate('travelEnd')
+    if (travelStart && travelEnd && travelEnd < travelStart) {
+      if (localCalendarDate(travelStart,departureTimezone) !== localCalendarDate(travelEnd,departureTimezone)) {
+        throw new Error('End date must be after start date / 结束日期必须晚于出发日期')
+      }
+      // The two endpoints now share a day. Keep the retained endpoint's instant.
+      if (travelStart === trip.travelStart) travelEnd = travelStart
+      else travelStart = travelEnd
+    }
 
     const dateChanged = travelStart?.getTime()!==trip.travelStart?.getTime() || travelEnd?.getTime()!==trip.travelEnd?.getTime()
+    if (dateChanged || departureTimezone !== trip.departureTimezone) {
+      const issue = await checkDepartureDates(tx,{...trip,travelStart,travelEnd,departureTimezone})
+      if (issue) return issue
+    }
     const affected = tripBookings.filter(b=>activeBookingStatuses.some(s=>s===b.status)).map(b=>b.id)
     if (dateChanged && affected.length) {
       if(!travelStart || !travelEnd) throw Error('Enter both new dates for bookings affected by a change')
@@ -198,18 +232,10 @@ export async function updateTripSettings(form: FormData) {
     }
 
     const facts: TripFacts = { currency, priceAmount, balanceDueDate, departureTimezone, capacity, travelStart, travelEnd }
-    if (trip.published && trip.status === 'open') buildTripStages(facts, deposits)
+    if (isScheduledDeparture(trip) && trip.published && trip.status === 'open') buildTripStages(facts, deposits)
     const departure = travelStart ? localCalendarDate(travelStart, departureTimezone) : null
     const daysBefore = (date: string | null) => date && departure ? Math.round((Date.parse(departure) - Date.parse(date)) / 86400000) : 0
-    const newDerived = { en: deriveDisplay(facts, 'en', deposits), zh: deriveDisplay(facts, 'zh', deposits) }
-    // Display lines are ALWAYS derived from facts (owner 2026-11-22: trips are
-    // fixed; Settings is the single source — no custom wording, no drift).
-    const display: Record<string, string> = {}
-    for (const field of DERIVED_FIELDS) {
-      for (const locale of ['en', 'zh'] as const) {
-        display[`${field}${locale === 'zh' ? 'Zh' : 'En'}`] = newDerived[locale][field]
-      }
-    }
+    const display = isScheduledDeparture(trip) ? scheduledDisplayColumns(facts,deposits) : {}
 
     const reqMinDivesRaw = String(form.get('reqMinDives') ?? '').trim()
     const reqMinDives = reqMinDivesRaw === '' ? null : Math.round(num(form, 'reqMinDives'))
@@ -251,6 +277,7 @@ export async function updateTripSettings(form: FormData) {
     if (deposits.length) await tx.insert(tripDeposits).values(deposits.map((d, i) => ({ id: `${tripId}-D${i + 1}`, tripId, sort: i, amount: d.amount, dueDate: d.dueDate, dueDays: daysBefore(d.dueDate) })))
     await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'trip_updated', entity: 'trip', entityId: tripId, meta: { consumed, capacity, slug } })
   })
+  if (issue) return issue
   const [updated] = await db!.select({ slug: trips.slug }).from(trips).where(eq(trips.id, tripId))
   revalidateTrip(updated?.slug)
   revalidatePath(`/portal/trips/${tripId}`)
@@ -277,10 +304,9 @@ export async function updateTripContent(form: FormData) {
       advanced: { en: 'Advanced', zh: '高级' },
       all: { en: 'All levels', zh: '所有级别' },
     }
-    const tripDeps = await tx.select({ amount: tripDeposits.amount, dueDate: tripDeposits.dueDate }).from(tripDeposits).where(eq(tripDeposits.tripId, tripId)).orderBy(tripDeposits.sort)
-    const derivedEn = deriveDisplay(trip, 'en', tripDeps)
-    const derivedZh = deriveDisplay(trip, 'zh', tripDeps)
-    const displayCols = Object.fromEntries(DERIVED_FIELDS.flatMap(f => [[`${f}En`, derivedEn[f]], [`${f}Zh`, derivedZh[f]]]))
+    const displayCols = isScheduledDeparture(trip) ? scheduledDisplayColumns(trip,
+      await tx.select({amount:tripDeposits.amount,dueDate:tripDeposits.dueDate}).from(tripDeposits)
+        .where(eq(tripDeposits.tripId,tripId)).orderBy(tripDeposits.sort)) : {}
 
     await tx.update(trips).set({
       [`summary${suffix}`]: text(form, 'summary', 4000) || null,
@@ -310,10 +336,15 @@ export async function setLaunchState(form: FormData) {
   const tripId = String(form.get('tripId') ?? '')
   const state = String(form.get('state') ?? '')
   if (!['draft', 'open', 'closed'].includes(state)) throw new Error('Invalid launch state / 发布状态无效')
-  await transactionDb.transaction(async tx => {
+  const issue = await transactionDb.transaction(async tx => {
+    await lockInstructorCalendar(tx)
     const [trip] = await tx.select().from(trips).where(eq(trips.id, tripId)).for('update')
     if (!trip) throw new Error('Unknown trip / 行程不存在')
+    const expected = form.get('expectedUpdatedAt')
+    if (expected && expected !== trip.updatedAt.toISOString()) return {status:'stale'} as const
+    if (trip.salesMode !== 'scheduled' || (state === 'open' && !isScheduledDeparture(trip))) return {status:'tioman_enquiry'} as const
     if (trip.status === 'cancelled') throw new Error('Cancelled trips cannot relaunch — duplicate instead / 已取消行程不能重新发布，请复制')
+    if (trip.status === 'completed') return {status:'finished'} as const
     const statuses = (await tx.select({ status: bookings.status }).from(bookings)
       .where(and(eq(bookings.productId, tripId), eq(bookings.productType, 'trip')))).map(r => r.status)
 
@@ -328,10 +359,13 @@ export async function setLaunchState(form: FormData) {
       if (blockers.length) {
         throw new Error(`Publish blocked / 无法发布：${blockers.map(b => b.en).join('; ')} | ${blockers.map(b => b.zh).join('；')}`)
       }
+      const issue = await checkDepartureDates(tx,{...trip,status:'open'})
+      if (issue) return issue
       await tx.update(trips).set({ published: true, status: 'open', updatedAt: new Date() }).where(eq(trips.id, tripId))
     }
     await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'trip_launch_state', entity: 'trip', entityId: tripId, meta: { state } })
   })
+  if (issue) return issue
   const [updated] = await db!.select({ slug: trips.slug }).from(trips).where(eq(trips.id, tripId))
   revalidateTrip(updated?.slug)
   revalidatePath(`/portal/trips/${tripId}`)
@@ -346,8 +380,10 @@ export async function cancelTrip(form: FormData) {
   if (form.get('confirm') !== 'on') throw new Error('Confirmation required / 请勾选确认')
 
   const result=await transactionDb.transaction(async tx=>{
+    await lockInstructorCalendar(tx)
     const [trip]=await tx.select().from(trips).where(eq(trips.id,tripId)).for('update')
     if(!trip)throw Error('Unknown trip')
+    if(trip.salesMode==='on_demand') throw Error('An on demand listing cannot be cancelled as a departure')
     if(trip.status==='cancelled')return {status:'saved',slug:trip.slug} as const
     const active=await lockActiveTripBookings(tx,tripId)
     const revisions = bookingRevisionList(active.map(b => ({ id: b.id, revision: b.paymentRevision })))
@@ -370,21 +406,77 @@ export async function cancelTrip(form: FormData) {
 
 /* ---------- Runtime settings (bank details NEVER in repo) ---------- */
 
+function welcomePoints(form: FormData, course: 'open_water' | 'advanced_open_water') {
+  const raw = form.get(course)
+  if (raw === '') return null
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 2147483647)
+    throw new Error('Invalid Welcome Points amount / 欢迎积分数额无效')
+  return Number(raw)
+}
+
 export async function updateSettings(form: FormData) {
   const actor = await requireInstructor()
   if (!db) throw new Error('Database unavailable')
   const key = String(form.get('key') ?? '')
-  let value: Record<string, unknown>
-  if (key === 'points_rules') {
-    const earnRate = num(form, 'earnRate', 1)
-    const redeemValue = num(form, 'redeemValue', 0.05)
-    const expiryMonths = Math.round(num(form, 'expiryMonths', 12))
-    const capPct = num(form, 'capPct', 20)
-    if (earnRate < 0 || redeemValue <= 0 || expiryMonths < 1 || capPct < 1 || capPct > 20) {
-      throw new Error('Invalid points rules / 积分规则无效')
+  if (key === 'tioman_welcome_points') {
+    if (!transactionDb) throw new Error('Database unavailable')
+    const amounts = {
+      open_water: welcomePoints(form, 'open_water'),
+      advanced_open_water: welcomePoints(form, 'advanced_open_water'),
     }
-    value = { earnRate, redeemValue, expiryMonths, capPct }
-  } else if (key === 'default_rm_rate') {
+    const policyKey = 'tioman_rewards'
+    await transactionDb.transaction(async tx => {
+      // Merge only the two amounts. Saving before activation leaves version and expiry unset.
+      await tx.insert(settings).values({ key: policyKey, value: amounts, updatedAt: new Date() })
+        .onConflictDoUpdate({ target: settings.key, set: {
+          value: sql`(${settings.value}::jsonb || excluded.value::jsonb)::json`, updatedAt: new Date(),
+        } })
+      await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'settings_updated',
+        entity: 'settings', entityId: policyKey, meta: { key: policyKey, ...amounts } })
+    })
+    revalidatePath('/portal')
+    return
+  }
+  if (key === 'points_rules') {
+    if (!transactionDb) throw new Error('Database unavailable')
+    await transactionDb.transaction(async tx => {
+      // Serialize first-time creation as well as edits to an existing rules row.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('okim-points-rules'))`)
+      const [current] = await tx.select({ value: settings.value }).from(settings).where(eq(settings.key, key))
+      const previous = current?.value
+      const earnRate = num(form, 'earnRate', Number(previous?.earnRate ?? 1))
+      const earning = form.has('earnRmPerPoint')
+        ? { earnRmPerPoint: savedEarnRmPerPoint(String(form.get('earnRmPerPoint')).trim()) }
+        : {}
+      const expiryMonths = pointsValidityMonths(num(form, 'expiryMonths', Number(previous?.expiryMonths ?? 12)))
+      const welcomeValidity = form.has('welcomeExpiryMonths')
+        ? { welcomeExpiryMonths: pointsValidityMonths(Number(form.get('welcomeExpiryMonths'))) }
+        : {}
+      const capPct = num(form, 'capPct', Number(previous?.capPct ?? 20))
+      const rateInput = form.get('redeemPointsPerRm')
+      const rate = rateInput !== null
+        ? savedRedemptionRate(String(rateInput).trim(), previous)
+        : form.has('redeemValue')
+          ? { redeemValue: num(form, 'redeemValue', 0.05) }
+          : readRedemptionRate(previous)
+      if (earnRate < 0 || expiryMonths < 1 || capPct < 1 || capPct > 20 ||
+          ('redeemValue' in rate && rate.redeemValue <= 0)) {
+        throw new Error('Invalid points rules / 积分规则无效')
+      }
+      const value: Record<string,unknown> = { ...previous, earnRate, expiryMonths, ...welcomeValidity, capPct, ...rate, ...earning }
+      // Keep only the active unit on newly saved rules.
+      delete value['redeemPointsPerRm' in rate ? 'redeemValue' : 'redeemPointsPerRm']
+      const updatedAt = new Date()
+      await tx.insert(settings).values({ key, value, updatedAt })
+        .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt } })
+      await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'settings_updated',
+        entity: 'settings', entityId: key, meta: { key, ...rate, ...earning } })
+    })
+    revalidatePath('/portal')
+    return
+  }
+  let value: Record<string, unknown>
+  if (key === 'default_rm_rate') {
     const rate = num(form, 'rmRate', 1)
     if (rate <= 0) throw new Error('Invalid RM rate / 汇率无效')
     value = { value: rate }

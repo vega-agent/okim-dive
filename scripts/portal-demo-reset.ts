@@ -15,6 +15,7 @@
  */
 import { config } from 'dotenv'
 config({ path: '.env.local' })
+import { requireHistoricalReefDemo } from './trip-catalog-identity.ts'
 import { neon } from '@neondatabase/serverless'
 
 const sql = neon(process.env.DATABASE_URL!)
@@ -88,16 +89,13 @@ const equipment = (rent: string[], own: string[]) => ({
   wetsuit: 'M', bcd: 'L', footwear: '42', footwearUnit: 'EU', fitNote: '', otherNote: '',
 })
 
-async function seed() {
+async function seed(trip: Awaited<ReturnType<typeof requireHistoricalReefDemo>>) {
   const [jeff] = await sql`SELECT id FROM users WHERE email = 'jeff.mailme@gmail.com' LIMIT 1`
   if (!jeff) throw new Error('Jeff user row not found — cannot attribute seeded audit rows')
   const actor = jeff.id as string
   const [refund] = await sql`SELECT id FROM policy_versions WHERE kind = 'refund' ORDER BY version DESC LIMIT 1`
   const [terms] = await sql`SELECT id FROM policy_versions WHERE kind = 'terms' ORDER BY version DESC LIMIT 1`
   if (!refund || !terms) throw new Error('Policy versions missing — seed policies first')
-  const [trip] = await sql`SELECT id, currency, rm_rate FROM trips WHERE id = 'TRP-004'`
-  if (!trip) throw new Error('TRP-004 demo trip not found')
-
   const divers = [
     { cus: 'CUS-DEMO-01', bkg: 'BKG-DEMO-03', name: 'Aiman Rahman', email: 'aiman.rahman.demo@okimdive.com', phone: '+60123456701', locale: 'en', agency: 'PADI', level: 'Open Water', dives: 12, dob: '1992-03-14', emergency: 'Nurul Rahman', emergencyPhone: '+60123456711', status: 'awaiting_deposit', eligibility: 'approved', hold: true, eq: equipment(['fins', 'boots', 'wetsuit', 'bcd', 'smb'], ['mask', 'snorkel', 'regulator', 'computer']) },
     { cus: 'CUS-DEMO-02', bkg: 'BKG-DEMO-04', name: 'Mei Ling Tan', email: 'meiling.tan.demo@okimdive.com', phone: '+60123456702', locale: 'zh', agency: 'PADI', level: 'Advanced Open Water', dives: 28, dob: '1988-11-02', emergency: 'Wei Tan', emergencyPhone: '+60123456712', status: 'awaiting_deposit', eligibility: 'approved', hold: true, eq: equipment(['wetsuit', 'bcd', 'torch'], ['mask', 'snorkel', 'fins', 'boots', 'regulator', 'computer', 'smb']) },
@@ -132,11 +130,12 @@ async function seed() {
 }
 
 async function main() {
+  const trip = await requireHistoricalReefDemo(sql)
   const flag = process.argv[2]
   if (flag === '--clean') { await cleanSeed(); console.log('Portal DEMO rows removed.'); return }
   await cleanSeed()
   await purge()
-  if (flag !== '--purge-only') await seed()
+  if (flag !== '--purge-only') await seed(trip)
   const [counts] = await sql`SELECT (SELECT count(*) FROM bookings) AS bookings, (SELECT count(*) FROM customers) AS customers, (SELECT count(*) FROM trips) AS trips, (SELECT count(*) FROM payment_claims WHERE status = 'pending') AS pending_claims`
   console.log('After reset:', JSON.stringify(counts))
 }

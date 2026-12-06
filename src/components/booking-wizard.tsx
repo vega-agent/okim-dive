@@ -11,7 +11,7 @@ import TripPaymentRows from './trip-payment-rows'
 import type { StageInput } from '@/lib/payment-schedule'
 import EquipmentEditor from './equipment-editor'
 import { useLocale, pick } from '@/lib/use-locale'
-import { requestMagicLink, createBooking, setCustomerLocale, checkSignupEmail, type BookingResult } from '@/lib/booking-actions'
+import { requestMagicLink, createBooking, setCustomerLocale, type BookingResult } from '@/lib/booking-actions'
 
 type PolicyText = { id: string; version: number; bodyEn: string; bodyZh: string }
 
@@ -37,19 +37,11 @@ const L = {
   stepEmail: ['Email', '邮箱'],
   stepDetails: ['Your details', '填写资料'],
   stepDone: ['Booking received', '预订已收到'],
-  emailTitle: ['Sign in to book', '登录以预订'],
-  emailIntro: ['We will email you a secure sign-in link. No password needed.', '我们会通过电子邮件发送安全登录链接，无需密码。'],
   emailLabel: ['Email address', '电子邮件'],
-  emailPlaceholder: ['you@example.com', 'you@example.com'],
-  signupNameLabel: ['Your name', '你的称呼'],
-  signupNamePlaceholder: ['e.g. Jeff Lee — the name Iris will see', '例如：Jeff Lee —— Iris 将看到的称呼'],
-  signupNameHint: ['New here? Choose the name Iris will know you by. It is unique to you — if another diver already uses it, add a surname or initial.', '第一次来？请选择 Iris 认识你的称呼。此名称为你独有——若已有其他潜水员使用，请加上姓氏或首字母。'],
-  nameNeededMsg: ['Please add your name so Iris knows who is booking.', '请填写你的称呼，方便 Iris 识别预订人。'],
-  nameTakenMsg: ['That name is already used by another diver — add a surname or initial.', '该称呼已被其他潜水员使用——请加上姓氏或首字母。'],
   sendLink: ['Email me a sign-in link', '发送登录链接'],
   sending: ['Sending…', '发送中…'],
   sentTitle: ['Check your email', '请查收邮件'],
-  sentIntro: ['We sent a sign-in link to', '我们已发送登录链接至'],
+  sentIntro: ['Members and invited divers receive a sign-in link at', '会员及受邀潜水员会在此邮箱收到登录链接：'],
   sentExpiry: ['The link expires in 15 minutes and works once. Opening it on another device is fine — it returns you here.', '链接 15 分钟内有效，仅可使用一次。在其他设备打开也没问题——会回到此页面。'],
   resend: ['Resend link', '重新发送'],
   resendWait: ['Resend available in', '后可重新发送'],
@@ -135,9 +127,6 @@ export default function BookingWizard(props: BookingWizardProps) {
   const [step, setStep] = useState<'email' | 'sent' | 'details' | 'confirmed'>(props.authenticated ? 'details' : 'email')
   const operationKey = useRef('')
   const [email, setEmail] = useState('')
-  const [needsName, setNeedsName] = useState(false)
-  const [emailChecked, setEmailChecked] = useState(false)
-  const [signupName, setSignupName] = useState('')
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [cooldown, setCooldown] = useState(0)
@@ -149,35 +138,15 @@ export default function BookingWizard(props: BookingWizardProps) {
     return () => window.clearInterval(timer)
   }, [cooldown])
 
-  const sendLink = async (target: string, name?: string) => {
+  const sendLink = async (target: string) => {
     setPending(true)
     setNotice(null)
-    const res = await requestMagicLink(target, props.slug, name)
+    const res = await requestMagicLink(target, props.slug)
     setPending(false)
     if (res.status === 'sent') { setStep('sent'); setCooldown(60) }
     else if (res.status === 'cooldown') { setNotice(t(L.cooldownMsg)); setCooldown(60); setStep('sent') }
     else if (res.status === 'rate_limited') setNotice(t(L.rateMsg))
-    else if (res.status === 'name_taken') setNotice(t(L.nameTakenMsg))
     else setNotice(t(L.errorMsg))
-  }
-
-  // New-email detection: on blur for smoothness, and again at submit so a fast
-  // click can never skip the name capture (owner decision 2026-11-21).
-  const checkEmail = async (target: string): Promise<boolean> => {
-    const res = await checkSignupEmail(target)
-    const needs = res.status === 'needs_name'
-    setNeedsName(needs)
-    setEmailChecked(true)
-    return needs
-  }
-
-  const submitEmail = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setNotice(null)
-    let needs = needsName
-    if (!emailChecked) needs = await checkEmail(email)
-    if (needs && signupName.trim().length < 2) { setNotice(t(L.nameNeededMsg)); return }
-    await sendLink(email, needs ? signupName : undefined)
   }
 
   const submitDetails = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -197,7 +166,7 @@ export default function BookingWizard(props: BookingWizardProps) {
     else if (res.status === 'invalid') setNotice(t(L.invalidMsg))
     else if (res.status === 'trip_unavailable') setNotice(t(L.unavailableMsg))
     else if (res.status === 'offer_changed') setNotice(t(['The payment schedule changed. Reload this page to review it before booking.', '付款安排已更新，请刷新本页，核对后再预订。']))
-    else if (res.status === 'already_booked') setNotice(t(['You already have a reservation for this trip. Find it in My Okim.', '你已预订此行程，请在“我的 Okim”中查看。']))
+    else if (res.status === 'already_booked') setNotice(t(['There is already a reservation for this email. Contact Iris for help.', '此邮箱已有预订，如需帮助请联系 Iris。']))
     else if (res.status === 'trip_full') setNotice(t(L.fullMsg))
     else if (res.status === 'unauthenticated') { setNotice(t(L.unauthMsg)); setStep('email') }
     else setNotice(t(L.errorMsg))
@@ -220,20 +189,15 @@ export default function BookingWizard(props: BookingWizardProps) {
         {props.priceDisplay && <p className="booking-price">{props.priceDisplay}</p>}
 
         {step === 'email' && (
-          <form onSubmit={(e) => void submitEmail(e)}>
-            <h3>{t(L.emailTitle)}</h3>
-            <p className="booking-intro">{t(L.emailIntro)}</p>
+          <form onSubmit={event => { event.preventDefault(); void sendLink(email) }}>
+            <button type="button" className="btn btn-primary" onClick={() => { setNotice(null); setStep('details') }}>
+              {t(['Book as a guest', '以访客身份预订'])}
+            </button>
+            <h3>{t(['Already a My Okim member?', '已有我的 Okim 账户？'])}</h3>
             <div className="form-group">
               <label htmlFor="booking-email">{t(L.emailLabel)} *</label>
-              <input id="booking-email" type="email" required value={email} onChange={(e) => { setEmail(e.target.value); setNeedsName(false); setEmailChecked(false) }} onBlur={() => { if (email.includes('@')) void checkEmail(email) }} placeholder={t(L.emailPlaceholder)} autoComplete="email" />
+              <input id="booking-email" type="email" required value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" />
             </div>
-            {needsName && (
-              <div className="form-group">
-                <label htmlFor="booking-name">{t(L.signupNameLabel)} *</label>
-                <input id="booking-name" required minLength={2} maxLength={200} value={signupName} onChange={(e) => setSignupName(e.target.value)} placeholder={t(L.signupNamePlaceholder)} autoComplete="name" />
-                <p className="booking-intro signup-name-hint">{t(L.signupNameHint)}</p>
-              </div>
-            )}
             {notice && <p className="form-status form-status-error" role="alert">{notice}</p>}
             <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? t(L.sending) : t(L.sendLink)}</button>
           </form>
@@ -259,7 +223,12 @@ export default function BookingWizard(props: BookingWizardProps) {
             <input type="hidden" name="locale" defaultValue="en" />
             <h3>{t(L.detailsTitle)}</h3>
             <p className="booking-intro">{t(L.detailsIntro)}</p>
-            <p className="booking-signed-in">{t(L.signedInAs)} <strong>{props.sessionEmail}</strong></p>
+            {props.authenticated ? <p className="booking-signed-in">{t(L.signedInAs)} <strong>{props.sessionEmail}</strong></p> :
+              <div className="form-group">
+                <input type="hidden" name="mode" value="guest" />
+                <label htmlFor="guest-email">{t(['Your booking email', '你的预订邮箱'])} *</label>
+                <input id="guest-email" type="email" name="guestEmail" required maxLength={254} defaultValue={email} autoComplete="email" />
+              </div>}
             <div className="form-group">
               <label htmlFor="b-name">{t(L.nameLabel)} *</label>
               <input id="b-name" name="name" required defaultValue={props.customerName} placeholder={t(L.namePlaceholder)} autoComplete="name" />
@@ -332,12 +301,12 @@ export default function BookingWizard(props: BookingWizardProps) {
             <ol className="booking-pay-steps">
               <li>{t(L.payStep1)}</li>
               <li>{t(L.payStep2)} <Link href="/contact" className="text-link">{t(L.contactLink)}</Link></li>
-              <li>{t(L.payStep3)}</li>
+              <li>{props.authenticated ? t(L.payStep3) : t(['Iris will forward your receipt after recording the payment.', 'Iris 登记收款后会将收据转发给你。'])}</li>
             </ol>
             <p className="booking-intro">{t(L.bankNote)}</p>
             <p className="booking-intro">{t(['Paid deposits are retained if you withdraw, miss a payment and your booking is cancelled, or do not attend. All payments are refundable if Okim cancels or you decline a postponement.', '若你退出、因未付款被取消预订或未出席，已付订金不予退还。若 Okim 取消行程或你不接受改期，所有已付款项均可退还。'])}</p>
             <div className="booking-actions">
-              <Link className="btn btn-primary" href="/myokim">{t(L.viewMyOkim)}</Link>
+              {props.authenticated && <Link className="btn btn-primary" href="/myokim">{t(L.viewMyOkim)}</Link>}
               <Link className="text-link" href={`/trips/${props.slug}`}>{t(L.backToTrip)}</Link>
             </div>
           </div>

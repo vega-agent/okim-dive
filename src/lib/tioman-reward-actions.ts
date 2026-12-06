@@ -1,0 +1,117 @@
+'use server'
+
+import { randomUUID } from 'node:crypto'
+import { and, eq, sql } from 'drizzle-orm'
+import { revalidatePath } from 'next/cache'
+import { transactionDb } from '@/db'
+import {
+  auditLog,
+  customers,
+  tiomanActivities as activities,
+  tiomanEntitlements as ent,
+  tiomanParticipants as divers,
+} from '@/db/schema'
+import { requireInstructor } from './portal-actions'
+import { lockInstructorCalendar } from './instructor-availability'
+import { issueMatchedTiomanEntitlement, reconcilePreviousDiverEmail } from './tioman-rewards'
+
+export async function correctTiomanRewardEmail(form: FormData) {
+  const actor = await requireInstructor()
+  if (!transactionDb) throw Error('Database unavailable')
+  const participantId = String(form.get('participantId') ?? '')
+  const activityId = String(form.get('activityId') ?? '')
+  const version = Number(form.get('expectedVersion'))
+  const email = String(form.get('participantEmail') ?? '')
+    .trim()
+    .toLowerCase()
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { status: 'invalid' as const }
+  const result = await transactionDb.transaction(async (tx) => {
+    await lockInstructorCalendar(tx)
+    const [activity] = await tx
+      .select({ version: activities.version })
+      .from(activities)
+      .where(eq(activities.id, activityId))
+      .for('update')
+    if (!activity || activity.version !== version) return { status: 'stale' as const }
+    const [diver] = await tx
+      .select({ email: divers.email, issued: ent.issuedCustomerId, deadline: ent.claimDeadline })
+      .from(divers)
+      .innerJoin(ent, eq(ent.participantId, divers.id))
+      .where(and(eq(divers.id, participantId), eq(divers.activityId, activityId)))
+      .for('update', { of: divers })
+    if (!diver?.deadline) return { status: 'invalid' as const }
+    if (diver.issued) return { status: 'issued' as const }
+
+    // Match the customer-before-entitlement lock order used by redemption and issuance.
+    await tx
+      .select({ id: customers.id })
+      .from(customers)
+      .where(sql`lower(btrim(${customers.email})) IN (${email}, ${diver.email?.trim().toLowerCase() ?? ''})`)
+      .orderBy(customers.id)
+      .for('update')
+    if (diver.email !== email) {
+      await tx.update(divers).set({ email }).where(eq(divers.id, participantId))
+      await tx.update(ent).set({ normalizedEmail: email }).where(eq(ent.participantId, participantId))
+      await tx.insert(auditLog).values({
+        id: randomUUID(),
+        actorUserId: actor,
+        action: 'tioman_reward_email_corrected',
+        entity: 'tioman_participant',
+        entityId: participantId,
+        meta: { before: diver.email, after: email },
+      })
+      await tx
+        .update(activities)
+        .set({ version: version + 1 })
+        .where(eq(activities.id, activityId))
+    }
+    const previousEmail = diver.email?.trim().toLowerCase()
+    if (previousEmail && previousEmail !== email) await reconcilePreviousDiverEmail(tx, activityId, previousEmail)
+    await issueMatchedTiomanEntitlement(tx, participantId, new Date())
+    return { status: 'saved' as const }
+  })
+  if (result.status === 'saved') revalidatePath('/portal')
+  return result
+}
+
+/** A disputed certification needs a human decision about points and redemption. */
+export async function flagTiomanCertification(form: FormData) {
+  const actor = await requireInstructor()
+  if (!transactionDb) throw Error('Database unavailable')
+  const reason = String(form.get('reason') ?? '').trim()
+  const id = String(form.get('participantId') ?? '')
+  const activityId = String(form.get('activityId') ?? '')
+  if (!reason || reason.length > 500) return { status: 'invalid' as const }
+  const result = await transactionDb.transaction(async (tx) => {
+    const [diver] = await tx
+      .select({ kind: activities.kind, state: divers.attendanceState })
+      .from(divers)
+      .innerJoin(activities, eq(divers.activityId, activities.id))
+      .where(and(eq(divers.id, id), eq(divers.activityId, activityId)))
+      .for('update', { of: divers })
+    if (!diver || diver.kind === 'fun_dive' || diver.state !== 'completed') return { status: 'invalid' as const }
+    const [existing] = await tx
+      .select({ id: auditLog.id })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.entity, 'tioman_participant'),
+          eq(auditLog.entityId, id),
+          eq(auditLog.action, 'tioman_certification_review'),
+        ),
+      )
+      .limit(1)
+    if (!existing)
+      await tx.insert(auditLog).values({
+        id: randomUUID(),
+        actorUserId: actor,
+        entity: 'tioman_participant',
+        entityId: id,
+        action: 'tioman_certification_review',
+        meta: { reason },
+      })
+    return { status: 'flagged' as const }
+  })
+  if (result.status === 'flagged') revalidatePath('/portal')
+  return result
+}

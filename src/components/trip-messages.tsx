@@ -1,8 +1,9 @@
 'use client'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLocale, pick } from '@/lib/use-locale'
 import { publishMessage, editMessage, deleteMessage } from '@/lib/message-actions'
 import CardHelp from '@/components/portal-card-help'
+import TranslateButton from '@/components/translate-button'
 
 export type TripMessage = {
   id: string
@@ -35,6 +36,10 @@ export default function TripMessages({ tripId, messages, seen, published, edited
   const [filter, setFilter] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const subjectEn = useRef<HTMLInputElement>(null)
+  const bodyEn = useRef<HTMLTextAreaElement>(null)
+  const subjectZh = useRef<HTMLInputElement>(null)
+  const bodyZh = useRef<HTMLTextAreaElement>(null)
   const date = (iso: string) => new Date(iso).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
   const labels = Array.from(new Set(messages.map(m => m.label)))
   const visible = filter ? messages.filter(m => m.label === filter) : messages
@@ -60,7 +65,7 @@ export default function TripMessages({ tripId, messages, seen, published, edited
         <CardHelp id="messages-help" label={t('Help: trip messages', '帮助：行程消息')}>
           <p>{t('Messages appear in divers\' My Okim feed for this trip — no emails are sent. As departure approaches, release briefings, bring-lists and updates.', '消息会显示在本行程潜水员的「我的 Okim」信息流中——不发送电子邮件。临近出发时，陆续发布简报、物品清单和更新。')}</p>
           <ol>
-            <li>{t('Write both languages (EN | 中文 switch), add a label for sorting, choose the audience, then Publish. Publishing is your approval — nothing sends automatically.', '填写两种语言（EN | 中文 切换），加上便于分类的标签，选择接收对象，然后发布。发布即代表你的批准——不会自动发送。')}</li>
+            <li>{t('Write both languages (EN | 中文 switch) — or write one and press Translate (Chrome/Edge; on-device draft, always review it). Add a label for sorting, choose the audience, then Publish. Publishing is your approval — nothing sends automatically.', '填写两种语言（EN | 中文 切换）——或只写一种，按「翻译」（Chrome/Edge；本机草稿，务必检查）。加上便于分类的标签，选择接收对象，然后发布。发布即代表你的批准——不会自动发送。')}</li>
             <li>{t('Confirmed divers = deposit verified or confirmed. All active bookings also includes divers still paying their deposit.', '已确认潜水员＝订金已核实或已确认。所有有效预订还包括仍在支付订金的潜水员。')}</li>
             <li>{t('Divers who book later still see earlier messages matching their status. Seen counts tell you who has read each message.', '之后预订的潜水员仍能看到与其状态匹配的早前消息。已读计数告诉你谁读过每条消息。')}</li>
           </ol>
@@ -85,16 +90,28 @@ export default function TripMessages({ tripId, messages, seen, published, edited
           </button>)}
         </div>
         <div className="form-group span-2" hidden={lang !== 'en'}>
-          <label htmlFor="msg-subject-en">{t('Subject (English)', '标题（英文）')} *</label>
-          <input id="msg-subject-en" name="subjectEn" maxLength={200} defaultValue={editing?.subjectEn ?? ''} placeholder={t('e.g. Meeting point and boat schedule', '例如：集合地点与船期')} />
-          <label htmlFor="msg-body-en">{t('Body (English)', '正文（英文）')} *</label>
-          <textarea id="msg-body-en" name="bodyEn" rows={8} maxLength={20000} defaultValue={editing?.bodyEn ?? ''} placeholder={t('Everything divers need to know…', '潜水员需要知道的一切…')} />
+          <div className="translate-field">
+            <label htmlFor="msg-subject-en">{t('Subject (English)', '标题（英文）')} *</label>
+            <input id="msg-subject-en" name="subjectEn" ref={subjectEn} maxLength={200} defaultValue={editing?.subjectEn ?? ''} placeholder={t('e.g. Meeting point and boat schedule', '例如：集合地点与船期')} />
+            <TranslateButton from="zh" to="en" getTexts={() => [subjectZh.current?.value ?? '']} onResults={([v]) => { if (v && subjectEn.current) subjectEn.current.value = v }} />
+          </div>
+          <div className="translate-field ta">
+            <label htmlFor="msg-body-en">{t('Body (English)', '正文（英文）')} *</label>
+            <textarea id="msg-body-en" name="bodyEn" ref={bodyEn} rows={8} maxLength={20000} defaultValue={editing?.bodyEn ?? ''} placeholder={t('Everything divers need to know…', '潜水员需要知道的一切…')} />
+            <TranslateButton from="zh" to="en" getTexts={() => [bodyZh.current?.value ?? '']} onResults={([v]) => { if (v && bodyEn.current) bodyEn.current.value = v }} />
+          </div>
         </div>
         <div className="form-group span-2" hidden={lang !== 'zh'}>
-          <label htmlFor="msg-subject-zh">{t('Subject (Chinese)', '标题（中文）')} *</label>
-          <input id="msg-subject-zh" name="subjectZh" maxLength={200} defaultValue={editing?.subjectZh ?? ''} placeholder={t('例如：集合地点与船期', '例如：集合地点与船期')} />
-          <label htmlFor="msg-body-zh">{t('Body (Chinese)', '正文（中文）')} *</label>
-          <textarea id="msg-body-zh" name="bodyZh" rows={8} maxLength={20000} defaultValue={editing?.bodyZh ?? ''} placeholder={t('潜水员需要知道的一切…', '潜水员需要知道的一切…')} />
+          <div className="translate-field">
+            <label htmlFor="msg-subject-zh">{t('Subject (Chinese)', '标题（中文）')} *</label>
+            <input id="msg-subject-zh" name="subjectZh" ref={subjectZh} maxLength={200} defaultValue={editing?.subjectZh ?? ''} placeholder={t('例如：集合地点与船期', '例如：集合地点与船期')} />
+            <TranslateButton from="en" to="zh" getTexts={() => [subjectEn.current?.value ?? '']} onResults={([v]) => { if (v && subjectZh.current) subjectZh.current.value = v }} />
+          </div>
+          <div className="translate-field ta">
+            <label htmlFor="msg-body-zh">{t('Body (Chinese)', '正文（中文）')} *</label>
+            <textarea id="msg-body-zh" name="bodyZh" ref={bodyZh} rows={8} maxLength={20000} defaultValue={editing?.bodyZh ?? ''} placeholder={t('潜水员需要知道的一切…', '潜水员需要知道的一切…')} />
+            <TranslateButton from="en" to="zh" getTexts={() => [bodyEn.current?.value ?? '']} onResults={([v]) => { if (v && bodyZh.current) bodyZh.current.value = v }} />
+          </div>
         </div>
         {notice && <p className="form-status form-status-error span-2" role="alert">{notice}</p>}
         <div className="trip-editor-actions span-2">

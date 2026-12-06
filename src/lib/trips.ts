@@ -10,12 +10,14 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { unstable_noStore as noStore } from 'next/cache'
-import { asc, eq } from 'drizzle-orm'
+import {tripEnquiryHref} from './trip-sales'
+import { and, asc, eq, ne } from 'drizzle-orm'
 import { db } from '@/db'
 import { trips } from '@/db/schema'
 
 export type Trip = {
   id: string
+  enquiryHref?: string
   detailHref?: string
   title: string
   location: string
@@ -49,12 +51,14 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 function rowToTrip(row: TripRow): Trip {
+  const status = row.salesMode === 'on_demand' ? 'on_request' : row.status
   return {
     id: row.slug,
-    detailHref: row.status === 'open' || row.status === 'full' ? '/trips/' + encodeURIComponent(row.slug) : undefined,
+    enquiryHref: tripEnquiryHref(row),
+    detailHref: status === 'open' || status === 'full' ? '/trips/' + encodeURIComponent(row.slug) : undefined,
     title: row.titleEn,
     location: row.locationEn ?? '',
-    status: row.sample ? 'Sample trip' : (STATUS_LABELS[row.status] ?? row.status),
+    status: row.sample && row.salesMode !== 'on_demand' ? 'Sample trip' : (STATUS_LABELS[status] ?? status),
     summary: row.summaryEn ?? '',
     travelDates: row.travelDatesEn ?? '',
     duration: row.durationEn ?? '',
@@ -79,7 +83,7 @@ function rowToTrip(row: TripRow): Trip {
 async function fromDb(): Promise<Trip[] | null> {
   if (!db) return null
   try {
-    const rows = await db.select().from(trips).where(eq(trips.published, true)).orderBy(asc(trips.sortOrder))
+    const rows = await db.select().from(trips).where(and(eq(trips.published, true),ne(trips.salesMode,'historical_demo'))).orderBy(asc(trips.sortOrder))
     return rows.map(rowToTrip)
   } catch (error) {
     console.error('[trips] DB read failed — falling back to seed JSON.', error)
@@ -91,7 +95,11 @@ async function fromDb(): Promise<Trip[] | null> {
 const JSON_FILES = ['tioman-on-request.json', 'sipadan-sample.json', 'raja-ampat-sample.json']
 function fromJson(): Trip[] {
   try {
-    return JSON_FILES.map((file) => JSON.parse(readFileSync(join(process.cwd(), 'data/trips', file), 'utf8')) as Trip)
+    return JSON_FILES.map(file => {
+      const trip = JSON.parse(readFileSync(join(process.cwd(), 'data/trips', file), 'utf8')) as Trip
+      return {...trip, enquiryHref: tripEnquiryHref({slug:trip.id, locationEn:trip.location,
+        salesMode:file==='tioman-on-request.json' ? 'on_demand' : 'scheduled'})}
+    })
   } catch (error) {
     console.error('[trips] JSON fallback failed.', error)
     return []

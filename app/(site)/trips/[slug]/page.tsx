@@ -7,6 +7,7 @@ import { eq, and } from 'drizzle-orm'
 import { db } from '@/db'
 import { bookings } from '@/db/schema'
 import { slotsConsumed } from '@/lib/trip-display'
+import { tripEnquiryHref } from '@/lib/trip-sales'
 import { getPublishedTripOffer } from '@/lib/trip-offer'
 import { localCalendarDate } from '@/lib/payment-schedule'
 import SiteFooter from '@/components/site-footer'
@@ -34,9 +35,10 @@ export default async function TripPage({ params, searchParams }: { params: { slu
     <>
       <TripDetail trip={{
         id: trip.id,
+        enquiryHref: tripEnquiryHref(trip),
         slug: trip.slug,
-        status: trip.status,
-        sample: trip.sample,
+        status: trip.salesMode === 'on_demand' ? 'on_request' : trip.status,
+        sample: trip.sample && trip.salesMode !== 'on_demand',
         currency: trip.currency, stages, today: localCalendarDate(new Date(), trip.departureTimezone),
         bookable: Boolean(stages.length && ['open', 'full'].includes(trip.status) && trip.travelStart && localCalendarDate(new Date(), trip.departureTimezone) < localCalendarDate(trip.travelStart, trip.departureTimezone)),
         capacity: trip.capacity,

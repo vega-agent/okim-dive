@@ -2,13 +2,13 @@
 
 **Version:** 1.1
 **Date:** 2026-11-20
-**Documentation reconciled:** 2026-11-23; approved change-control through #46. See [current status](../STATUS.md) for implementation gaps and pending designs.
+**Overseas booking documentation reconciled:** 2026-12-06, through decision #55. See [current status](../STATUS.md) for implementation and release scope.
 **Owner:** Jeff (product owner) · Iris (instructor / business owner)
 **Status:** Approved for build — source of truth for the QwenWork-refactor branch
 **Extends:** `docs/design/PRD.md` (v0.3). Where this spec and the PRD differ, this spec wins for portal/booking scope.
 **Repo rules still apply:** `AGENTS.md`, `CLAUDE.md`, `OKIM-DIVE-VIBE.md`, `CONTENT-REVIEW-CHECKLIST.md`, `BRAND-GUIDE.md`, `DESIGN-SYSTEM.md`.
 
-**Pending implementation amendment (2026-11-23):** the owner has locked one or two deposits plus final payment, with booking places released manually by Iris rather than automatic 14-day expiry. This supersedes conflicting hold/extension requirements below but is not yet implemented. See [the payment decision plan](../plans/MULTI-DEPOSIT-FLOW-PLAN.md).
+**Current overseas workflow.** Sections 3–7 describe the locally implemented guest and member journeys. Decision #50 supersedes the earlier timed holds. Decisions #51–55 govern invitations, guest claims, document delivery and separate pending work. Dated milestone and decision-log entries retain their historical context.
 
 ## 1. Purpose and scope
 
@@ -16,7 +16,7 @@ Okim Dive is Iris's freelance dive business (Tioman, Malaysia): dive courses and
 
 **In scope (v1):**
 - Public website: home, about, courses, trips (+ trip detail), gallery, contact — migrated to Next.js, design preserved.
-- Trip booking: one diver per booking, email magic-link sign-in, external payment with instructor verification, invoice + receipt.
+- Overseas trip booking supports one diver per reservation, as a guest or signed-in member. Iris verifies external payments and retains receipts and invoices in the portal.
 - Instructor portal: inquiries, trips, bookings, payment verification, points ledger, refund-policy editor, settings and on-platform Trip Messages (#32).
 - Customer area "My Okim": Upcoming / Past / Points / Profile tabs; bookings and points read-only, with authorized profile/equipment editing.
 - Okim Points: RM-based transaction ledger (never an editable balance).
@@ -59,7 +59,8 @@ Okim Dive is Iris's freelance dive business (Tioman, Malaysia): dive courses and
 
 **Roles:**
 - **Instructor (Iris):** full portal access. Sign-in via magic link to an allowlisted instructor email (settings-managed). Iris — not the AI — makes all dive-suitability and safety decisions.
-- **Customer (diver):** booking flow + read-only My Okim. Sign-in via emailed magic link; no password, no Customer ID entry.
+- **Guest diver.** Books a scheduled overseas departure with their individual booking email. The reservation has a Booking ID and creates no My Okim account.
+- **Member diver.** Signs in by email magic link to book and use My Okim. New registration requires an eligible email. The local overseas flow authorises the address on an eligible, unclaimed completion through its original deadline. Generic capped invites and standalone invitation management remain pending under #51.
 
 **Identity model:**
 - One customer = one auto-generated, non-editable **Customer ID** (e.g. `CUS-001`), created only after email verification. Many **Booking IDs** (e.g. `BKG-001`) per customer; booking a second trip never creates a second Customer ID.
@@ -77,44 +78,19 @@ Okim Dive is Iris's freelance dive business (Tioman, Malaysia): dive courses and
 
 - **Currency is set per trip by Iris** (MYR, SGD, USD, etc.) — the business travels to different countries with different requirements. Iris is based in Malaysia; **RM is the base currency for points calculation** (§7).
 - Each trip stores: title, slug, location, status, travel dates, duration, difficulty, group size/capacity, price amount + currency, summary, highlights, itinerary, inclusions, additional costs, notes — bilingual fields, extending the existing `data/trips/_template.json` shape.
-- **Iris sets per trip:** fixed-amount deposit rows with due-days before departure (#42), balance due-days, requirements (certification level, minimum logged dives, insurance, medical declaration), capacity and minimum participants. The global RM conversion rate is snapshotted at trip creation and frozen; it is not editable per trip. Legacy deposit fields mirror deposit #1 for current booking/Received compatibility. Absolute-date schedules and booking-stage allocation remain pending in [the multi-deposit draft](../plans/MULTI-DEPOSIT-FLOW-SPEC.md).
+- Iris sets the trip price, one required deposit, an optional second deposit, absolute due dates, requirements and capacity. The global RM conversion rate is snapshotted when the trip is created. Booking fixes the diver’s payment schedule.
 - Trip statuses: `draft`, `open`, `on_request`, `full`, `departed`, `completed`, `cancelled`. Sample/unverified trips keep an honest `sample` label per the vibe doc — never presented as confirmed offers. Existing `on_request` is reserved for Tioman's simple public page; Iris's editor cannot create inquiry-mode trips (#46).
 - **Content gate:** prices, dates, availability, deposit/refund rules, and requirements are published only after Iris/Jeff confirmation. Assistant-proposed defaults in this spec are starting points, not verified business facts.
 - Courses remain inquiry-only in v1. The booking schema is product-agnostic (`product_type: trip | course`) so Phase 2 can enable one bookable course without a rebuild.
 
 ## 5. Booking flow and slot rules (locked)
 
-**One diver per booking.** Group/family bookings are deferred.
+1. The diver opens **Book this trip** on a scheduled overseas departure. A guest chooses **Book as a guest** and supplies their name and individual email. An existing member can sign in by magic link.
+2. The diver completes declarations and equipment choices, reviews the payment schedule and accepts the current refund policy, terms and deposit conditions. The reservation checks capacity and duplicate bookings, allocates one place and returns a Booking ID. The application attempts one booking acknowledgment to the booking contact.
+3. The diver pays externally using that Booking ID and sends evidence to Iris via WhatsApp. Iris checks the bank record and selects **Record payment**. Cash covers the earliest unpaid stage first. Full payment of deposit 1 confirms the place. An overdue payment appears for Iris to review and release manually.
+4. After travel ends and the balance is settled, Iris confirms the diver participated and selects **Mark completed**. The guest invoice goes to Iris. An eligible guest receives the targeted points invitation at their booking email. Section 7 defines the deadline and credit.
 
-**Flow:**
-1. Diver opens a trip → "Book this trip" → enters name + email.
-2. Magic link sent → diver verifies → Customer ID created (new) or linked (returning).
-3. Diver completes booking details: eligibility declarations (cert, dives, insurance, medical, emergency contact), accepts refund policy + terms (version snapshot recorded).
-4. Booking created with status `awaiting_deposit`; **1 slot held for 14 days** (capped at departure); **invoice issued** showing the exact "pay by" date and that the slot is confirmed once the deposit is verified.
-5. Diver pays externally (bank transfer/PayNow) using **Booking ID as reference**, then sends the transfer screenshot to Iris via **WhatsApp** (§6). Iris records and verifies the payment in the portal.
-6. Instructor verifies the deposit against the bank app → **availability re-checked at verification** → slot `confirmed`, or `refund_flagged` if the trip filled meanwhile.
-7. Balance tracked to the trip's due date; instructor reviews at deadline (grace / chase / cancel — no auto-cancellation).
-8. Iris marks the individual diver's booking `completed` → points awarded once and immediately usable (§7).
-
-**Slot-hold rule (decision #22, owner 2026-11-21 — supersedes the "unpaid never holds slot" clause of #15):** a booking request **reserves 1 slot for 14 days** from creation, capped at the trip's departure date: `hold_expires_at = min(created_at + 14 days, travel_start)`. The hold is a promise to the diver — pay the deposit by the shown date and the slot is theirs.
-
-- **Capacity math:** slots consumed = active holds (`awaiting_deposit`, not expired) + `payment_claimed` + `deposit_verified` + `confirmed`. `expired`, `cancelled`, `refund_flagged`, `eligibility_declined` consume nothing. Availability is computed live; when consumed = capacity the trip page shows "Fully booked" and booking is blocked (no manual status flip required).
-- **Claim freezes the timer:** once Iris records the payment claim (`payment_claimed`), the hold stops expiring — the slot stays reserved until she verifies or rejects. If she **rejects** a claim, the booking returns to `awaiting_deposit` under the original deadline; if that deadline already passed, the booking expires and the recorded payment goes to the manual matching queue.
-- **Expiry:** unpaid at the deadline → status `expired`, slot released immediately. The diver may book again (new Booking ID; the expired record is kept, never deleted).
-- **One active booking per customer per trip** (active = awaiting deposit / claimed / confirmed). Duplicate attempts are blocked with a pointer to the existing booking; after expiry/cancel/refund the diver rebooks freely.
-- **Verification re-check stays:** the atomic capacity re-check at deposit verification remains (protects against trip cancellation and rejected-then-repaid races). Trip filled meanwhile → payment recorded, booking `refund_flagged`, diver contacted.
-- **Iris hold controls (portal):** *Extend hold* (+7 or +14 days, never past departure) and *Release hold* (early cancel, frees the slot, audit-logged with reason, diver emailed). Both act on `awaiting_deposit` bookings.
-- **Expiry mechanism:** one idempotent server-side sweep — expires overdue holds, sends the reminder once when a hold enters its final 3 days, sends the expiry notice. Runs on trip/booking/portal page loads and is exposed as a protected API endpoint so M7 can attach a Vercel daily cron without rework. Until then, on zero-traffic days emails wait for the next visitor; slot math is always correct because expiry is also computed live on read. Holds shorter than 3 days skip the reminder (the deadline was already shown at creation).
-- **Existing bookings:** backfill `hold_expires_at = min(created_at + 14 days, travel_start)`; already-past holds expire on the first sweep.
-
-**Booking status machine:**
-`awaiting_deposit → payment_claimed → deposit_verified → confirmed → completed`
-Branches: `expired` (unpaid at the hold deadline), `refund_flagged` (full after payment), `cancelled` (diver or instructor, incl. Iris "Release hold"), `eligibility_declined` (paid-but-ineligible → full refund path).
-Eligibility approval as a separate gate is **superseded** (M5 rebuild, 2026-11-22): declarations are self-declared with a truthfulness disclaimer; `eligibility_status` stays for legacy rows; Iris's rejection path is **Withdraw** (`withdrawBooking`), not an approve/decline review.
-
-**Instructor cancellation:** trips can be cancelled (weather, minimum participants not met, operator issues). Cancelling flags all affected bookings for full refund, reverses related points, and notifies divers. Minimum-participants threshold is Iris-set per trip.
-
-**Edge cases handled:** last-slot race (atomic capacity re-check at verification); claim recorded near the deadline (claim freezes the hold); rejected claim after the deadline (booking expires, payment → manual matching queue); abandoned bookings after verification (clean up drafts); payment received after departure (record + flag); over/underpayment and wrong-reference transfers (manual matching queue); diver changes email (ID permanent).
+A reservation starts as `awaiting_deposit`, becomes `confirmed` after deposit 1 and becomes `completed` at individual completion. A trip-level closure awards no points. The historical #22 hold, extension and sweep design is recorded in §19. Current payment and cancellation rules are in [the staged-payment specification](../plans/MULTI-DEPOSIT-FLOW-SPEC.md).
 
 ## 6. Payments, claims, invoices, receipts (locked)
 
@@ -122,8 +98,8 @@ Eligibility approval as a separate gate is **superseded** (M5 rebuild, 2026-11-2
 - **Payment evidence is manual (decision #20, owner 2026-11-20):** the diver sends the amount, date paid, transfer reference, and transfer screenshot to Iris via **WhatsApp**. There is **no in-app claim form and no file upload in v1**. Iris matches the evidence against the bank app and **records the payment in the portal** (M5): amount, currency, date, reference, kind (deposit/balance/full), with who/when audit trail. Recording ≠ verification; verification is Iris's explicit act against the real bank record.
 - **WhatsApp evidence boundaries:** payment evidence only (no passport/medical/cert documents). Screenshots stay in Iris's instructor-only WhatsApp/business records — never uploaded to the app, never visible to other customers. They may contain bank details — treat as sensitive personal data; the privacy page states that payment evidence is handled this way and how long Iris keeps it.
 - **Screenshot ≠ verification.** The instructor matches the evidence against the bank app and verifies manually. Every verification records who/when (audit trail).
-- **Invoice:** one per booking, generated on demand as PDF from DB records. Must state the hold deadline ("slot held until &lt;date&gt;") and that the slot is confirmed once the deposit is verified. Shows trip currency, deposit, balance, due date, any points discount, and Booking ID as payment reference.
-- **Receipt:** one per instructor-verified payment (deposit, balance, or full), generated on demand. Links booking + payment + claim.
+- **Invoice.** One invoice record is created at reservation. Iris can open the print-ready invoice in the portal. Individual completion queues the itemised guest invoice to Iris’s forwarding mailbox. Members can view their completed booking invoice in My Okim.
+- **Receipt.** Each recorded payment or refund produces a receipt with its own reference, stage allocations and totals at recording time. Guest receipts go to Iris for forwarding. Member receipts are available in My Okim. Iris retains portal access to both.
 - **Refunds:** executed externally by Iris, recorded in the portal against the booking/payment; points reversed per §7. Refund reasons: instructor cancellation, trip full after payment, eligibility declined, diver cancellation per policy (§8).
 - **Bank details:** Iris's receiving account details are shown to the diver at the invoice/payment step only as needed for transfer, never committed to the repo or logged. (Repo rule: never publish credentials/bank details in code or docs.)
 
@@ -134,19 +110,21 @@ Eligibility approval as a separate gate is **superseded** (M5 rebuild, 2026-11-2
 **Ledger, never a balance:** every entry is a transaction of type `earned`, `redeemed`, `expired`, or `reversed`, linked to Customer ID + Booking ID + payment record. The visible balance is always derived from the ledger. No editable balance field exists.
 
 **Earning (decision #29, owner-approved 2026-11-22):**
-- Award **once only when Iris marks the individual diver's booking completed**, based on net instructor-verified actual cash paid for that booking, **excluding points-funded discounts and refunded amounts**.
+- Individual completion fixes the award from net instructor-verified cash, excluding points-funded discounts and refunded amounts. A verified member receives the ledger credit immediately. An eligible guest receives a claim under #52–53.
 - Deposits, balances, full payments and other payments award no points on receipt or verification. No points for no-show, withdrawal, cancellation, declined or otherwise not-completed bookings, even if money is retained. A trip-level completion alone must not award points to non-completing divers.
-- Rate: **1 point per RM 1** of eligible net cash converted using the existing **snapshotted Iris-set RM conversion**. Original amount, currency, rate and RM amount remain recorded; rate changes never rewrite history.
+- Iris sets **RM spent to earn 1 point**. Until she sets a value, RM1 of eligible net cash earns one point. Each payment uses its recorded currency exchange rate and earns whole points separately. The individual completion records the earning rate for that award.
 - No pending earned points before completion. If a display is needed, use **“Not yet awarded” / “尚未发放”** or a clearly labelled nonspendable estimate; do not create a pending-points system.
 
+**Overseas guest claims (#52, #53, #55).** A positive award on or after guest reward activation qualifies. The guest must verify the exact booking email in My Okim by the same local time one calendar month after individual completion, inclusive, in Malaysia time. A shorter month ends the window on its last day at that time. A later sign-in can reconcile an on-time verification. An expired claim preserves the booking and its financial records. A resend keeps the original deadline, and each booking can credit only once. Earlier completions receive no retroactive claim.
+
 **Redemption:**
-- **100 points = RM 5** equivalent discount on a future booking, converted into the booking's currency at that trip's RM rate at invoice time.
-- Cap: **max 20% of the booking price** per booking; one redemption per booking; applied by the instructor at invoice time (no self-service changes in v1).
-- Newly awarded points are **immediately usable upon that individual booking's completion**, subject to the unchanged redemption rules above.
+- Iris sets **points to redeem RM1** independently of earning. At the default of 20 points per RM1, 100 points reduce the final instalment by RM5 or its equivalent in the booking currency.
+- Iris may apply points once before the first payment, up to the smaller of the final instalment and 20% of the booking price.
+- Points become available when credited to the verified member’s ledger.
 
-**Expiry:** **12 calendar months from the individual booking's completion**, not payment receipt/verification or the later of payment and completion. Expired entries recorded as `expired` transactions, never deleted.
+**Award validity.** Spend-based points default to 12 calendar months from individual completion. The award retains the validity configured at completion, including when the guest verifies later.
 
-**Reversal:** refunds before completion reduce eligible net cash; there are no earned points to reverse. Later refunds after completion retain the original proportional reversal policy via `reversed` entries (partial refund → proportional reversal). **No refund of points (decision #30, owner 2026-11-22):** redeemed points are **never restored** — no restoration entries, no renewed lots, no refund of spent points. If reversing earned points exceeds the remaining balance, the derived balance may go negative; a negative balance blocks further redemption until future earnings offset it. No debt collection beyond that.
+**Refunds and restoration.** Refunds reduce eligible net cash. Later corrections use the original payment allocations for proportional point reversals. Decision #54 separately requires restoration of redeemed points when Okim or the dive shop cancels, preserving each lot’s remaining validity. That restoration is pending. Diver cancellations receive no restoration.
 
 **Configurability:** earn rate, redemption value, expiry months, cap %, and default RM rate live in instructor settings. Each ledger entry snapshots the rules applied. "Agree for now, change later" is safe: changing rules is a settings edit, not a migration.
 
@@ -161,7 +139,7 @@ Eligibility approval as a separate gate is **superseded** (M5 rebuild, 2026-11-2
 
 **Policy update and implementation gap (2026-11-22):** the owner overrode #31’s v1 freeze for the multi-deposit term sheet. The seed now contains non-refundable deposits on diver-initiated exits, refundable paid balance on withdrawal/no-show, full refunds for operator cancellation, and acceptance or full refund on postponement. The [policy note](../../POLICY-V1-SIBLING-NOTE.md) records publication; this documentation pass did not query live policy rows.
 
-These terms must not be read as proof that the money workflow implements them. Current paid withdrawal still routes to refund review under the earlier model. The [pending multi-deposit plan](../plans/MULTI-DEPOSIT-FLOW-PLAN.md) records the intended replacement and unresolved decisions. Terms clause 5 also retains stale points wording. Resolve both discrepancies before real customer use; do not silently change accepted policies or financial logic.
+The staged-payment rules are implemented locally. Continue to treat the accepted policy version on each booking as immutable. Changes to published policies require separate authorisation. See [current policy and payment status](../STATUS.md).
 
 Portal policy edits continue to create new versions. The owner-authorized seed upsert was an exception that changed v1 in place, not a general editing rule. Refunds remain external transactions recorded by Iris.
 
@@ -170,7 +148,7 @@ Portal policy edits continue to create new versions. The owner-authorized seed u
 - Each trip defines requirements (Iris-set): certification level, minimum logged dives, dive/travel insurance, medical self-declaration, emergency contact / next of kin.
 - At booking, the diver declares these and provides emergency contact details. Declarations are stored against the booking.
 - **Self-declaration model (supersedes the approval gate, M5 rebuild 2026-11-22):** the diver declares requirements truthfully at booking; no software approval step. Iris's only rejection path is **Withdraw** (paid → refund path, unpaid → cancelled). `eligibility_status` remains for legacy rows only.
-- **Paid but withdrawn → full refund path** (§8); earned points reversed per §7 (redeemed points never restored, #30).
+- Iris records the cancellation reason and the related refund against the original payment. Decision #50 defines which amounts are refundable. Section 7 covers earned-point reversals and the pending operator-cancellation restoration.
 - **Iris — not the AI — makes all dive-suitability and safety decisions.** The AI briefing workflow (§15) drafts text from instructor-approved details only; it never assesses suitability.
 - Safety copy follows the vibe doc: calm, capable, reassuring; no guarantees ("risk-free", "safest"); medical/certification claims qualified.
 - Minors: minimum age and parental-consent rules are an open item for Iris (§17); v1 booking form includes date-of-birth/age declaration and blocks under-minimum bookings once the rule is set.
@@ -193,7 +171,7 @@ Portal policy edits continue to create new versions. The owner-authorized seed u
 **Booking + customer area:**
 | Route | Purpose |
 |---|---|
-| `/book/[tripSlug]` | Booking flow: email → magic link → details + declarations + policy acceptance → invoice |
+| `/book/[tripSlug]` | Scheduled overseas departure checkout for a guest or member. Captures declarations, policy acceptance and a reservation. |
 | `/myokim` | Upcoming / Past / Points / Profile; booking and ledger views are read-only, profile/equipment editing is authorized |
 | `/api/auth/*` | Auth.js magic-link endpoints |
 
@@ -201,9 +179,9 @@ Portal policy edits continue to create new versions. The owner-authorized seed u
 - Dashboard tabs (#35): Actions / Trips / Money / Settings, with fold sections and dialogs for one-time actions.
 - Inquiries list (from contact form + course interest), mark handled.
 - Trip management: create/edit trips, currency, deposit/balance rules, requirements, capacity, frozen rate display, launch state and bilingual content.
-- Bookings: per-trip manifest, **Withdraw** (self-declared model — no approve/decline review), status transitions, cancellation + refund flagging; hold countdown per awaiting-deposit booking, **Extend hold** (+7/+14 days, capped at departure) and **Release hold** (early cancel, audit-logged, diver emailed).
-- Payment recording + verification: **one-click Received** (seamless flow S1) records + verifies atomically from the WhatsApp evidence with capacity re-check and audit trail, issues receipts; the separate record/verify pair remains only as a legacy path.
-- Points ledger view per customer; apply redemption at invoice time.
+- Bookings show the manifest, schedule, received and outstanding amounts, and cancellation actions. For a completed guest, **Trips → All bookings → Past → Guest emails** shows the original claim deadline, recipients, send status and resend controls.
+- **Record payment** records the verified transfer, allocates it to unpaid stages and creates its receipt in one operation.
+- Iris can view the points ledger per customer and apply available points before the first payment.
 - Policy editor (refund/privacy/terms) with versioning.
 - Settings: points rules, default RM rate, instructor email allowlist, locale.
 - **Trip Messages (#32, supersedes prep checklist + briefing workflow):** per-trip Subject+Label+Body messages, EN|CN both required, manual publish (= approval), audience confirmed/all_active filtered at view time, on-platform delivery in My Okim (unread dots, seen counts), edit/delete with before-text audit. The AI briefing handoff remains a stated manual workflow outside the product; no embedded AI.
@@ -212,7 +190,7 @@ Portal policy edits continue to create new versions. The owner-authorized seed u
 
 ## 11. Bilingual requirements (locked — owner: "Include Bilingual in our spec")
 
-- **EN + 简体中文 on all user-facing surfaces:** public pages (already bilingual — preserve), trip detail, booking flow, declarations, policy pages, My Okim, **instructor portal**, and **all transactional emails** (magic link, booking received, invoice, receipt, deposit verified, balance reminder, trip cancelled, refund flagged, **hold reminder, hold expired, hold released**).
+- English and Simplified Chinese cover public pages, checkout, declarations, policies, My Okim, the instructor portal and transactional messages. Guest receipts, invoices and points invitations use the guest’s booking language.
 - Extend the existing `site-i18n.js` dictionary approach into a React locale context; keep keys/structure compatible where possible. **Display follows the browsing language on every surface (decision #33).** The per-customer stored locale governs transactional emails and is persisted when a signed-in diver toggles the language; language switcher preserved on public pages and added to portal/My Okim.
 - Simplified Chinese must be natural, polished, concise, warm — not word-for-word translation (vibe doc rule).
 - Policy editor stores `body_en` + `body_zh` per version; both published together.
@@ -227,19 +205,21 @@ Key tables and fields (full DDL written during build; IDs human-readable where d
 - **auth_users / accounts / sessions / verification_tokens** — Auth.js standard tables; `role` (`instructor` | `customer`) on users; instructor allowlist in settings.
 - **customers** — `id` (CUS-xxx), `user_id`, name, email, phone, locale, created_at, `merged_into` (nullable, instructor-only merge).
 - **trips** — `id`, slug, status, currency, price_amount, deposit_type (`fixed`|`percent`), deposit_value, balance_due_days, capacity, min_participants, rm_rate, requirements (cert_level, min_dives, insurance, medical), bilingual content fields (title, summary, highlights, itinerary, included, additional_costs, notes), published flag, sample flag.
-- **bookings** — `id` (BKG-xxx), customer_id, `product_type` (`trip`|`course`), product_id, status (§5 machine, incl. `expired`), eligibility_status, policy_version_id, accepted_at, deposit_amount, balance_amount, currency, points_discount_amount, declarations (JSON: cert, dives, insurance, medical, emergency contact, age), **hold_expires_at** (min(created_at + 14 days, travel_start); extended by Iris), **reminder_sent_at** (once-only guard for the hold-reminder email), created_at, completed_at, cancelled_at, cancel_reason.
+- **bookings** — Booking ID, member `customer_id` or `guest_email`, trip, status, accepted policy and time, declarations, equipment, agreed price and currency, payment revision and completion time. A successful guest claim links the booking to the verified customer and retains its guest email for document routing.
+- **overseas_guest_claims** — One row per eligible guest booking. Stores the inclusive deadline, original award expiry, points, RM amount and completion rules.
+- **overseas_guest_mail** — One message record per receipt, completed invoice or invitation, including the intended recipient, content, attempt and delivery status.
 - **payment_claims** — id, booking_id, amount, currency, paid_on, reference, screenshot_key (nullable — unused in v1; evidence stays in WhatsApp), submitted_at, status (`pending`|`verified`|`rejected`). In v1 the **instructor** creates these records from WhatsApp evidence (M5); there is no diver-facing claim form.
 - **payments** — id, booking_id, claim_id, kind (`deposit`|`balance`|`full`|`refund`), amount, currency, rm_rate, rm_amount, verified_by, verified_at, receipt_no.
-- **invoices** — id, booking_id, number, issued_at, points_redemption_id (nullable); PDF regenerated on demand.
+- **invoices** — Booking reference, invoice number, issue date and points-redemption reference for the authorised print-ready view.
 - **points_ledger** — id, customer_id, booking_id (nullable), payment_id (nullable), type (`earned`|`redeemed`|`expired`|`reversed`), points, rm_amount, rate_snapshot, rule_snapshot (JSON), expires_at, created_at, note. Balance always derived.
 - **policy_versions** — id, kind (`refund`|`privacy`|`terms`), version, body_en, body_zh, effective_at, created_by.
 - **settings** — points rules (earn_rate, redeem_value, expiry_months, cap_pct), default_rm_rate, instructor_emails, default_locale.
 - **inquiries** — id, name, email, interest (`course`|`trip`|`other`), trip_id (nullable), message, locale, status (`new`|`handled`), created_at.
 - **trip_checklist_items** — id, trip_id, label_en, label_zh, done, sort.
 - **briefings** — id, trip_id, draft_text, approved_text, approved_by, approved_at, source (`qwenwork-handoff`).
-- **audit_log** — id, actor_user_id, action, entity, entity_id, at, meta (JSON). Every payment verification, eligibility decision, policy edit, merge, refund record, hold extension, hold release, and hold expiry lands here.
+- **audit_log** — id, actor_user_id, action, entity, entity_id, at, meta (JSON). Records booking policy acceptance, payment and refund actions, individual completion and invitation send attempts. Older entries retain the history of earlier workflows.
 
-**Integrity rules:** capacity re-check is atomic at deposit verification; ledger entries are append-only (corrections via reversal entries, never updates/deletes); policy acceptance references an immutable version; screenshot keys are access-controlled server-side.
+**Integrity rules.** Reservation checks capacity while holding the trip lock. Ledger entries are append-only. Policy acceptance references an immutable version. Receipt snapshots retain the amounts recorded at payment time.
 
 ## 13. Migration plan (static → Next.js, design preserved)
 
@@ -307,7 +287,7 @@ Per the repo content gate, none of these are published as fact until confirmed:
 3. Refund policy final text (EN + CN) — §8 tiers are a starting proposal.
 4. Eligibility requirements per trip: cert level, minimum dives, insurance mandate, medical declaration wording, minimum age / parental consent.
 5. RM conversion rates per trip (and how often Iris updates them).
-6. Points: owner approved completion-only earning (#29), 1 pt/RM1 net verified cash, immediate use and 12 calendar months from individual completion; redemption unchanged (100 pts = RM5, 20% cap); **no refund of points (#30)** — redeemed points never restored, earned-lot reversal stays, negative balance blocks redemption. Iris to confirm final EN/CN wording; publication happens at go-live per #31 (v2 draft ready, owner waived the Iris wait 2026-11-22).
+6. Confirm launch rates and bilingual policy wording before publication. Section 7 and decisions #52–55 describe guest claims, original award validity and the pending operator-cancellation restoration.
 7. Iris's receiving bank/PayNow details (entered in portal settings at runtime, never in repo).
 8. Contact details: WhatsApp number, email, response-time expectations.
 9. Terms/waiver and privacy policy text (legal review advisable for production).
@@ -324,7 +304,7 @@ Per the repo content gate, none of these are published as fact until confirmed:
 - Inspect **rendered desktop and mobile** output — not source alone. No completion claims from inspection/tests alone.
 - Content changes: run `CONTENT-REVIEW-CHECKLIST.md`; check duplicates, page ownership, unsupported claims, **English and Simplified Chinese**.
 - Visual changes: check alignment, wrapping, spacing, contrast, focus, overflow against `BRAND-GUIDE.md` / `DESIGN-SYSTEM.md`; independent UI/UX review for substantial changes.
-- New booking/portal flows: test magic-link expiry/resend, cross-device resume, last-slot race, claim→verify→confirm, refund flag + points reversal, policy version snapshot, bilingual emails; hold lifecycle (capacity gate at booking, full-trip block, duplicate-booking block, expiry releases slot, claim freezes timer, rejected-after-deadline → manual matching, extend/release actions, reminder + expiry emails send exactly once, sweep idempotency).
+- For the overseas guest and member checkout, run the focused local checks in the [project README](../../README.md#overseas-guest-rehearsal). They cover the payment and completion stages, document recipients, verification deadline, resend and duplicate-credit protection.
 - Security: verify role gates server-side, screenshot access control, rate limits, secrets not committed.
 - Record review decisions and open facts per the checklist's review-note format.
 
@@ -400,6 +380,11 @@ Known issues logged 2026-11-22 (no user-visible impact observed): (1) Next 14.2 
 | 48 | 2026-11-23 | **Publish-blocker dot sits at the end of the field's label text, not in the field corner.** The amber dot moved from an absolutely positioned `.field-blocked::before` (top-right of the control, floating over the input and next to the ×/+ icons in list rows) to an inline `.blocker-dot` span rendered immediately after the label words — "Summary ●", "Departure ●". It is a real span because these labels are grid containers, where a `::after` becomes a separate grid item under the text; labels that are themselves the container now wrap their text in a span. Unchanged: amber input outline, hover/focus tooltip carrying the blocker text, and the dot's 8px size. Verified at 1280 / 390 px: dot 7.2px after the last glyph, vertically centred, on the label line, no overlap, no overflow. |
 | 49 | 2026-11-23 | **Demo fill retired.** The Content page no longer offers "Fill with example (demo)": the DEMO fixture copy, the `demo` state, the `demoFill` hidden field, the bottom action row, and the help bullet are removed, and `updateTripContent` no longer sets `sample = true` or records `demoFill` in the audit meta. `trip.sample` remains a data flag only — seeded sample trips keep their Sample badge, and nothing in the editor can flip it. The read-only "Display lines" card stays (the only preview of derived wording for a draft, which has no public page). Verified: no demo control or `demoFill` input on the page, a real save writes normally (audit `{ locale: 'en' }`) and leaves `sample` untouched. |
 | 50 | 2026-11-23 | **Staged payments and manual release.** A booking reserves a place and full deposit 1 confirms it. Iris sets absolute dates for one or two deposits and the final payment. One bank payment can cover several stages, earliest unpaid first. Points reduce only the final payment, capped by its value and 20% of the original price. Diver withdrawal, nonpayment or no-show retains paid deposit portions. Operator cancellation and declined postponement refund all cash. Refund records retain their original source and stage. One booking acknowledgment email is attempted. Updates, receipts and completed-diver invoices are available on-platform. Completion requires settled cash after discount, ended travel and confirmed individual participation. It awards points once. This decision supersedes the earlier temporary hold, reminder, one-click Received and lifecycle email rules. | Owner-authorized [workflow specification](../plans/MULTI-DEPOSIT-FLOW-SPEC.md) and [implementation plan](../plans/MULTI-DEPOSIT-IMPLEMENTATION-PLAN.md). |
+| 51 | 2026-12-06 | **Invitation-only My Okim registration.** Iris creates a targeted invite for one email or a generic invite with a maximum number of new verified accounts. Every new member verifies their own email. Only successful first registrations consume places, including when two people claim the last place concurrently. Returning members and allowlisted instructors retain normal sign-in. Iris sees usage, sets expiry and can close an invitation early. Apply the rule across My Okim, checkout and shared authentication before creating sign-up records or sending verification mail. Limit sends per invite and across the site. Tioman booking links serve a separate purpose. Iris can issue a targeted invite from the roster. Invitations carry zero points by default. | Shared sign-in eligibility and targeted overseas completion invitations are implemented locally. Generic caps, standalone invite management and roster issuance remain pending. |
+| 52 | 2026-12-06 | **Overseas guest points claims.** Apply the Tioman claim window to eligible overseas guest completions. The diver must verify the booking email on their My Okim account by one calendar month after their individual completion, inclusive, in Malaysia time. Timely verification qualifies even if the next sign-in is later. When the window closes without verification, the claim expires. Keep the booking, payment and receipt history. Points validity runs separately from the original earn date. | Guest checkout and overseas claims implemented and verified locally on 6 December 2026. |
+| 53 | 2026-12-06 | **Completion triggers the points invitation.** When Iris marks an eligible participant completed, credit an existing verified member automatically or send the guest one targeted invitation at their recorded email showing their original claim deadline in Malaysia time. Iris can check send status and resend. Retries and resends preserve the original deadline and cannot duplicate an award. | Overseas completion invitations, portal status and resend verified locally with delivery suppressed. Tioman completion invitation delivery remains pending. |
+| 54 | 2026-12-06 | **Restore remaining points validity on operator cancellation.** If Okim or the dive shop cancels a booking, restore the points spent on it once. For each original award used, restore the exact quantity taken from that award. Its restored expiry is the effective cancellation time plus the time remaining between redemption and the original expiry. This applies even if the original expiry passed during the booking. Diver cancellations receive no points restoration. | Owner approved. Supersedes the blanket no-restoration rule for operator cancellations. Implementation pending. |
+| 55 | 2026-12-06 | **Guest documents, reward activation and launch defaults.** Email all guest receipts and invoices to Iris for forwarding. Retain the underlying documents in My Portal. Automatic rewards begin with individual completions on or after activation. Skip any historical backfill or retroactive claim deadlines. Iris may grant points manually for individual exceptions later. Keep the current default settings and English and Simplified Chinese wording for now. | Overseas guest document routing and prospective guest reward activation verified locally. Tioman guest document delivery and manual grants remain pending. |
 
 ### Diver profile and equipment implementation contract
 

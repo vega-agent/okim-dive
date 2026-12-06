@@ -1,17 +1,21 @@
-# Payment review fixtures
+# Review the payment screens
+
+Open the [protected Okim preview](https://okim-dive-q49i2558m-jefflyts-projects.vercel.app/portal) and use your existing instructor sign-in. These sample bookings share the review database. Close the payment dialog after inspecting the allocation.
+
+| Where | What to check |
+|---|---|
+| **Portal → Actions → Payments to receive** | Find Nadia’s **PARTIAL** booking. Can Iris see MYR 250 received and MYR 250 outstanding for deposit 1, alongside the booking total? Open **Record payment**, enter 350 and check that the preview puts 250 toward deposit 1 and 100 toward deposit 2. Close the dialog. |
+| **My Okim → Upcoming trips** | On **POINTS**, can the diver see the MYR 50 discount on the original 840 final payment, the 200 received and the 590 still due? On **COMBINED**, open the 950 receipt and check that it shows 700 toward deposit 2 and 250 toward the final payment. |
+| **My Okim → Past trips → REFUND → Payment details** | Can the diver distinguish the MYR 1,200 retained, the 300 refundable, the 100 already returned and the 200 still owed? |
+
+Review the screens in English and Simplified Chinese on desktop and mobile. If the amounts and labels are clear, reply **“Payment screens accepted.”** If anything needs work, name the screen, language, device size and what was unclear. This decision covers the payment UI only.
+
+<details>
+<summary>Fixture definitions, additional cases and verification evidence</summary>
 
 **23 November 2026.** Owner requested replacement of obsolete test records with retained examples. The schema migration and this data replacement are separate transactions. The shared-target dry run found zero blockers and the local rehearsal passed. The parent then applied the reviewed digest to the hosted database. The committed transaction receipt is in `/tmp/okim-review-hosted-result.log`. [Execution log](MULTI-DEPOSIT-EXECUTION-LOG.md)
 
 The direct target is `ep-purple-paper-ao84nvvx.c-2.ap-southeast-1.aws.neon.tech:5432/neondb` in Neon project `restless-mouse-32313871`. The reviewed replacement SHA-256 is `d0e294cd3bbc044a953fe529c56bf2ea7ea5e971e7fd36b597cb46c1b0c5df57`. It binds the exact target, obsolete record contents, supporting facts, implementation and all inserted values.
-
-## What the owner can review
-
-Use the existing instructor sign-in on the [port 3100 preview](http://localhost:3100/portal). To review without changing the examples:
-
-1. Open **Actions → Payments to receive** and find Nadia’s PARTIAL booking. The first deposit shows MYR 250 received and MYR 250 outstanding. Open **Record payment**, type 350, and check that MYR 250 completes deposit 1 and MYR 100 goes to deposit 2. Close the dialog to keep the example intact.
-2. In [My Okim](http://localhost:3100/myokim), open **Upcoming trips**. POINTS shows MYR 50 off the original MYR 840 final, MYR 200 received toward it and MYR 590 remaining. COMBINED shows one receipt spread across deposit 2 and final. [Combined receipt](http://localhost:3100/receipt/PAY-REVIEW-COMBINED-2)
-3. Under **Past trips**, expand **Payment details** on REFUND. Check MYR 1,200 retained, MYR 300 agreed for refund, MYR 100 already refunded and MYR 200 still due. HISTORY has the settled invoice and earned the points used on POINTS. [Completed invoice](http://localhost:3100/invoice/BKG-REVIEW-HISTORY)
-4. For ZERO, use **Portal → Trips → All bookings**, select the sample reef day and open **Payment schedule**. The final is MYR 0 and has no due date. Switch the page language to review either language on desktop or phone-width layouts.
 
 The saved screenshots show the [desktop schedule](../reports/multi-deposit-preview/action-en-1280.png), [Chinese mobile payment dialog](../reports/multi-deposit-preview/dialog-zh-390.png), [adjusted final](../reports/multi-deposit-preview/upcoming-POINTS-en-1280.png), [refund accounting](../reports/multi-deposit-preview/past-REFUND-en-1280.png) and the [Chinese mobile booking wizard](../reports/multi-deposit-preview/wizard-zh-390.png). Identifying dialog context was masked in the mobile capture.
 
@@ -50,3 +54,5 @@ Preserve TRP-001 through TRP-004 and their authored content, the three existing 
 The default command is a batched read-only transaction. The guarded apply requires both the exact target and matching report fingerprint. It takes a protected custom-format database backup, inventories the archive, locks the affected tables, checks the source again and commits deletion, seed, financial checks and audit marker together. An identical rerun returns zero changes and preserves edits made while reviewing the examples. Use PostgreSQL 18-compatible client tools for Neon, including `pg_dump` and `pg_restore`. The local installation is under `/opt/homebrew/opt/libpq/bin`. [Fixture runner](../../scripts/reset-payment-review-fixtures.ts)
 
 The rehearsal ran against `127.0.0.1:55433/okim_review_fixtures` on the full migrated schema with synthetic baseline rows and exact legacy IDs. An injected failure at replacement booking insertion restored the original trips, bookings, cash, identities and sessions. A clean apply produced the seven reviewed states and replay returned zero changes. A fingerprint covering retained trip rows, the owner profile/session, policies, settings and Messages stayed identical. There were zero cross-booking allocations and zero orphan refunds. TypeScript, scoped ESLint, the 26-test pure suite and whitespace checks passed. Local transaction evidence is in `/tmp/okim-review-local-verification.log`. The dedicated local rehearsal database was then removed and the local database catalog showed zero remaining copies under that name. The retained examples on the hosted review database remain. No email transports run in the fixture script.
+
+</details>

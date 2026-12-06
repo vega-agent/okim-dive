@@ -2,6 +2,7 @@
 // M3: the form submits via server action to the inquiries table.
 import type { Metadata } from 'next'
 import SiteFooter from '@/components/site-footer'
+import {tiomanInquiryKind} from '@/lib/tioman-options'
 import ContactForm from '@/components/contact-form'
 
 export const metadata: Metadata = {
@@ -9,7 +10,10 @@ export const metadata: Metadata = {
   description: 'Tell us where you are in your diving journey. Ask about courses, Tioman diving, or an organised trip with Okim Dive.',
 }
 
-export default function ContactPage() {
+export default function ContactPage({searchParams}: {searchParams: {interest?: string | string[]}}) {
+  const requested = searchParams.interest
+  const interest = typeof requested === 'string' && tiomanInquiryKind(requested) ? requested : ''
+
   return (
     <>
       {/* Hero Section */}
@@ -29,7 +33,7 @@ export default function ContactPage() {
               <div className="watercolor-decoration bottom-right"></div>
               <h2 className="section-title">Send Us a Message</h2>
               <p className="form-intro">Tell us about your experience, what you would like to learn or explore, and the dates you have in mind. We will help you understand the next step.</p>
-              <ContactForm />
+              <ContactForm key={interest} initialInterest={interest} />
             </div>
           </div>
         </section>

@@ -7,7 +7,7 @@
 import { useState } from 'react'
 import { submitInquiry } from '@/lib/contact-action'
 
-export default function ContactForm() {
+export default function ContactForm({initialInterest}: {initialInterest: string}) {
   const [state, setState] = useState<'idle' | 'success' | 'error'>('idle')
   const [pending, setPending] = useState(false)
 
@@ -55,7 +55,7 @@ export default function ContactForm() {
       </div>
       <div className="form-group">
         <label htmlFor="interest">What are you interested in? *</label>
-        <select id="interest" name="interest" required defaultValue="">
+        <select id="interest" name="interest" required defaultValue={initialInterest}>
           <option value="">Select an option</option>
           <optgroup label="Courses">
             <option value="course-open-water">Open Water Diver</option>
