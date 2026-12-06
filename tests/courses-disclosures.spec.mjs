@@ -51,5 +51,15 @@ for (const viewport of ['desktop', 'mobile']) {
       await expect(firstFaq.locator('summary')).toHaveText('Can I learn to dive if I’m not a strong swimmer?');
       await expect(firstFaq.locator('p')).toContainText('Talk to us about your experience first.');
     });
+
+    test('shows the Chinese course descriptions and pricing after switching languages', async ({ page }) => {
+      await page.goto('/courses');
+      await page.locator('[data-lang-toggle]').click();
+      const cards = page.locator('.course-card');
+      await expect(cards.first().locator('h3')).toHaveText('开放水域潜水员');
+      await expect(cards.first()).toContainText('一步一步学好基础');
+      await expect(cards.nth(2)).toContainText('价格请洽询');
+      await expect(cards.nth(2)).toContainText('重新找回自在与信心');
+    });
   });
 }

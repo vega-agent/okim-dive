@@ -7,7 +7,7 @@ Overseas guest checkout and Tioman rewards updated 2026-12-06. The other section
 - `AGENTS.md` and `CLAUDE.md` govern work. [MVP-SPEC](design/MVP-SPEC.md) change-control decisions through #55 govern approved product behavior; later explicit amendments supersede earlier wording. [DESIGN-SYSTEM](design/DESIGN-SYSTEM.md) is v1.34.
 - Code establishes what is implemented; an approved requirement does not establish that it has shipped. Draft recommendations remain proposals.
 - Earlier documentation and screenshots are in the sibling `../OPC` directory (relative to the repository root). Necessary pending multi-deposit records are now preserved in [docs/plans](plans/). OPC backups and dated reports remain historical evidence, not current runbooks.
-- Branch observed: `QwenWork-refactor`; checkpoint `eb8a0ed`. Substantial uncommitted application work is present. Preserve it and inspect `git status` and root ownership notes before editing.
+- `main` includes the Tioman and overseas guest work saved in `4ea0cb3` and the earlier UI-Refactor history. Decision #19 governs the Next.js Home and Courses designs. Check `git status` and root ownership notes before editing.
 
 ## Overseas guest booking
 
@@ -19,7 +19,7 @@ The local migration is [20261206_overseas_guests.sql](../src/db/migrations/20261
 
 Local evidence on 6 December: four production-build Chromium guest journeys (EN and Simplified Chinese at 390 and 1280 px), one existing-member booking journey, one existing Tioman claim and redemption journey, six guarded database checks and 50 payment unit checks. The guest journeys exercise deposit and final settlement, forwarding recipients, resend with the original deadline, email verification and spendable points. The database checks include leap-year month-end, verification exactly at the deadline and one millisecond late, an intervening refund, completion replay and pre-activation history. Email suppression verifies routing and recorded outcomes locally. Provider acceptance and inbox delivery require a separate check. After the final run, all 39 tables were checked. Only the original instructor row remained, and the disposable PostgreSQL instance stopped cleanly. [Reproduce the local rehearsal](../README.md#overseas-guest-rehearsal).
 
-## Implemented in the working tree
+## Implemented in the repository
 
 - Next.js public website, DB-backed trips and inquiries, overseas guest checkout, member magic-link sign-in, instructor portal, My Okim, policy pages, authorized print-ready invoices/receipts.
 - Portal tabs: Actions / Trips / Money / Settings. Trip editors use a sticky header, white icon actions and field-level publication blockers. New trip creates a draft directly; `/portal/trips/new` was removed.
