@@ -6,6 +6,7 @@
  * provisioned in the session callback (database strategy fires post-verify).
  */
 import { createVerifiedAuthUser } from './lib/registration-verification'
+import type { EmailProviderSendVerificationRequestParams } from 'next-auth/providers/email'
 import type { Adapter } from 'next-auth/adapters'
 import NextAuth, { AuthError } from 'next-auth'
 import { reserveInvitationSend } from '@/lib/invitation-send-budget'
@@ -41,8 +42,7 @@ const TOKEN_TTL_MS = 15 * 60 * 1000
 const COOLDOWN_MS = 60_000
 const HOURLY_CAP = 5
 
-// Auth.js only re-throws AuthError instances to signIn({ redirect: false });
-// a plain Error is swallowed and converted into a success redirect.
+// Auth.js propagates typed failures to the sign-in server actions.
 class MagicLinkDeliveryFailed extends AuthError {
   static type = 'MagicLinkDeliveryFailed'
 }
@@ -105,6 +105,23 @@ export async function maySignIn(email: string) {
   return result.rows.length > 0
 }
 
+async function sendSignInEmail({ identifier, url, provider, expires }: EmailProviderSendVerificationRequestParams) {
+  const email = identifier.toLowerCase()
+  if (!transactionDb) throw new Error('Database unavailable')
+  const budget = await transactionDb.transaction(tx => reserveInvitationSend(tx, email, 'verify'))
+  if (budget !== 'reserved') throw new MagicLinkRateLimit(budget === 'cooldown' ? 'EMAIL_COOLDOWN' : 'EMAIL_RATE_LIMIT')
+  if (localEmailsDisabled()) return
+  await checkSendRate(email, expires)
+  const client = new ResendClient(provider.apiKey as string)
+  const { error } = await client.emails.send({
+    from: provider.from as string,
+    to: email,
+    subject: 'Your Okim Dive sign-in link · 你的 Okim Dive 登录链接',
+    html: magicLinkEmail(url),
+  })
+  if (error) throw new MagicLinkDeliveryFailed('Sign-in mail unavailable')
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   // Vercel is auto-trusted; this keeps local dev and any future host working (portability §2).
   trustHost: true,
@@ -119,21 +136,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       apiKey: process.env.RESEND_API_KEY,
       from: process.env.EMAIL_FROM ?? 'Okim Dive <onboarding@resend.dev>',
       maxAge: 15 * 60, // §3: short expiry
-      async sendVerificationRequest({ identifier, url, provider, expires }) {
-        const email = identifier.toLowerCase()
-        if (!transactionDb) throw new Error('Database unavailable')
-        const budget = await transactionDb.transaction(tx => reserveInvitationSend(tx, email, 'verify'))
-        if (budget !== 'reserved') throw new MagicLinkRateLimit(budget === 'cooldown' ? 'EMAIL_COOLDOWN' : 'EMAIL_RATE_LIMIT')
-        if (localEmailsDisabled()) return
-        await checkSendRate(email, expires)
-        const client = new ResendClient(provider.apiKey as string)
-        const { error } = await client.emails.send({
-          from: provider.from as string,
-          to: email,
-          subject: 'Your Okim Dive sign-in link · 你的 Okim Dive 登录链接',
-          html: magicLinkEmail(url),
-        })
-        if (error) throw new MagicLinkDeliveryFailed('Sign-in mail unavailable')
+      sendVerificationRequest(params) {
+        const delivery = sendSignInEmail(params)
+        // Auth.js awaits the token hash before observing delivery. Handle an early
+        // rejection now and return the original promise so Auth.js still receives it.
+        void delivery.catch(() => {})
+        return delivery
       },
     }),
   ],
