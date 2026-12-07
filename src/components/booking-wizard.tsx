@@ -1,5 +1,7 @@
 'use client'
 
+import { CheckoutInvitation } from './registration-invitation'
+
 // M4 booking wizard (MVP-SPEC §5): email → magic link → declarations + policy
 // acceptance → booking + invoice. Payment evidence is manual via WhatsApp
 // (decision #20) — the confirmation explains the next step, no upload UI.
@@ -202,6 +204,8 @@ export default function BookingWizard(props: BookingWizardProps) {
             <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? t(L.sending) : t(L.sendLink)}</button>
           </form>
         )}
+
+        {step === 'email' && <CheckoutInvitation slug={props.slug}/>}
 
         {step === 'sent' && (
           <div role="status">

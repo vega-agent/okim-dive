@@ -1,6 +1,7 @@
 'use client'
 
-import { useFormState, useFormStatus } from 'react-dom'
+import { useActionState } from 'react'
+import { useFormStatus } from 'react-dom'
 import { requestDiverLink, requestPortalLink } from '@/lib/account-sign-in-actions'
 import { useLocale } from '@/lib/use-locale'
 import styles from './account-sign-in.module.css'
@@ -14,7 +15,7 @@ export default function AccountSignIn({ area }: { area: 'portal' | 'myokim' }) {
   const instructor = area === 'portal'
   const zh = useLocale() === 'zh'
   const t = (en: string, cn: string) => zh ? cn : en
-  const [state, action] = useFormState(instructor ? requestPortalLink : requestDiverLink, '')
+  const [state, action] = useActionState(instructor ? requestPortalLink : requestDiverLink, '')
   const messages: Record<string, string> = {
     sent: instructor
       ? t('If this email has instructor access, you’ll receive a sign-in link. It expires in 15 minutes.', '如果此邮箱有教练权限，您将收到登录链接。链接在 15 分钟内有效。')

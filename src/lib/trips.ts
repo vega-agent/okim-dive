@@ -5,7 +5,7 @@
  *
  * Rendering uses the EN columns; the M2 site-i18n runtime translates the DOM via
  * the same dictionary used to seed the CN columns, so EN/CN output is unchanged.
- * If the DB is unreachable, fall back to the seed JSON files (data/trips/*.json).
+ * Outside Vercel Production, seed JSON supports local and preview browsing without a database.
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -85,8 +85,8 @@ async function fromDb(): Promise<Trip[] | null> {
   try {
     const rows = await db.select().from(trips).where(and(eq(trips.published, true),ne(trips.salesMode,'historical_demo'))).orderBy(asc(trips.sortOrder))
     return rows.map(rowToTrip)
-  } catch (error) {
-    console.error('[trips] DB read failed — falling back to seed JSON.', error)
+  } catch {
+    console.error('[trips] Catalogue database read failed.')
     return null
   }
 }
@@ -110,5 +110,5 @@ export async function getTrips(): Promise<Trip[]> {
   // Next 14.2 cached stale /trips renders when test fixtures mutated trips
   // mid-run; opt out of every cache layer (same pattern as policies.ts).
   noStore()
-  return (await fromDb()) ?? fromJson()
+  return (await fromDb()) ?? (process.env.VERCEL_ENV === 'production' ? [] : fromJson())
 }

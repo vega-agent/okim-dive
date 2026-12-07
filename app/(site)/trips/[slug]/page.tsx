@@ -16,14 +16,17 @@ import '../../../../styles/portal-tabs.css'
 
 export const dynamic = 'force-dynamic'
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+export async function generateMetadata({ params: paramsPromise }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const params = await paramsPromise
   const offer = await getPublishedTripOffer(params.slug)
   const trip = offer?.trip
   if (!trip) return { title: 'Trip not found - Okim Dive' }
   return { title: `${trip.titleEn} - Okim Dive`, description: trip.summaryEn ?? undefined }
 }
 
-export default async function TripPage({ params, searchParams }: { params: { slug: string }; searchParams: { interest?: string } }) {
+export default async function TripPage({ params: paramsPromise, searchParams: searchParamsPromise }: { params: Promise<{ slug: string }>; searchParams: Promise<{ interest?: string }> }) {
+  const params = await paramsPromise
+  const searchParams = await searchParamsPromise
   const offer = await getPublishedTripOffer(params.slug)
   if (!offer) notFound()
   const { trip, stages } = offer

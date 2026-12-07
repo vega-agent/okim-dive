@@ -29,6 +29,7 @@ export function useLocale(initial?: Locale, onChange?: (locale: Locale) => void)
           return document.documentElement.lang === 'zh-CN' ? 'zh' : 'en'
         }
       }
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Synchronize browser state after hydration.
       setLocale(read())
     }
     const handler = (event: Event) => {

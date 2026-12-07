@@ -18,7 +18,8 @@ export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = { title: 'Book a trip - Okim Dive' }
 
-export default async function BookPage({ params }: { params: { tripSlug: string } }) {
+export default async function BookPage({ params: paramsPromise }: { params: Promise<{ tripSlug: string }> }) {
+  const params = await paramsPromise
   if (!db) notFound()
   const offer = await getPublishedTripOffer(params.tripSlug)
   if (!offer) notFound()

@@ -10,7 +10,8 @@ import '../../../../styles/portal-tabs.css'
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Invoice - Okim Dive' }
 
-export default async function InvoicePage({ params }: { params: { bookingId: string } }) {
+export default async function InvoicePage({ params: paramsPromise }: { params: Promise<{ bookingId: string }> }) {
+  const params = await paramsPromise
   const session = await auth()
   if (!session?.user?.id) redirect('/book')
   if (!transactionDb) notFound()

@@ -7,7 +7,9 @@ import { POLICY_KINDS, type PolicyKind } from '@/lib/policy-kinds'
 import PolicyEditor from '@/components/policy-editor'
 
 export const dynamic = 'force-dynamic'
-export default async function PolicyEditorPage({ params, searchParams }: { params: { kind: string }; searchParams: { published?: string } }) {
+export default async function PolicyEditorPage({ params: paramsPromise, searchParams: searchParamsPromise }: { params: Promise<{ kind: string }>; searchParams: Promise<{ published?: string }> }) {
+  const params = await paramsPromise
+  const searchParams = await searchParamsPromise
   await requirePortalSession()
   if (!db) throw new Error('Database unavailable')
   if (!(POLICY_KINDS as readonly string[]).includes(params.kind)) notFound()

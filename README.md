@@ -1,6 +1,6 @@
 # Okim Dive
 
-Bilingual dive website and booking application for Iris’s Okim Dive business. The application uses Next.js 14 App Router, React, TypeScript, Neon Postgres with Drizzle, Auth.js email sign-in, and Resend. Payments happen externally; Iris records and verifies them in the instructor portal.
+Bilingual dive website and booking application for Iris’s Okim Dive business. The application uses Next.js 16 App Router, React, TypeScript, Neon Postgres with Drizzle, Auth.js email sign-in, and Resend. Payments happen externally; Iris records and verifies them in the instructor portal.
 
 ## Start here
 

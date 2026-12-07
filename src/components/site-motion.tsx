@@ -150,7 +150,6 @@ export default function SiteMotion() {
       }
     }
     // Navbar/menu/nav listeners attach once; reveals re-run per route below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {

@@ -7,7 +7,8 @@ import TiomanReceiptView from '@/components/tioman-receipt-view'
 import ReceiptView from '@/components/receipt-view'
 
 export const dynamic = 'force-dynamic'
-export default async function ReceiptPage({ params }: { params: { paymentId: string } }) {
+export default async function ReceiptPage({ params: paramsPromise }: { params: Promise<{ paymentId: string }> }) {
+  const params = await paramsPromise
   const session = await auth()
   if (!session?.user?.id) redirect('/book')
   if (!transactionDb) notFound()

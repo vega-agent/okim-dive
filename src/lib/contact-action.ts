@@ -69,8 +69,8 @@ export async function submitInquiry(formData: FormData): Promise<InquiryResult> 
       consentAt: new Date(),
     })
     return { status: 'success' }
-  } catch (error) {
-    console.error('[contact] inquiry insert failed.', error)
+  } catch {
+    console.error('[contact] Inquiry could not be saved.')
     return { status: 'error' }
   }
 }

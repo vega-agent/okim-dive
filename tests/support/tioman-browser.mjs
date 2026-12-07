@@ -80,12 +80,16 @@ async function startApp() {
   const config = runConfig()
   const dir = await mkdtemp(join(tmpdir(),'okim-tioman-app-'))
   let child
-  function terminate() { child?.kill('SIGTERM') }
+  let stopping = false
+  function terminate() {
+    stopping = true
+    child?.kill('SIGTERM')
+  }
   process.on('SIGTERM',terminate)
   process.on('SIGINT',terminate)
   try {
     for (const name of ['app','src','styles','assets','public','data','package.json','tsconfig.json',
-      'next.config.js','next-env.d.ts','postcss.config.js','tailwind.config.js','.eslintrc.json']) {
+      'next.config.js','postcss.config.js','tailwind.config.js','eslint.config.mjs']) {
       await cp(join(root,name),join(dir,name),{recursive:true})
     }
     await symlink(join(root,'node_modules'),join(dir,'node_modules'),'dir')
@@ -98,20 +102,21 @@ async function startApp() {
       PATH:process.env.PATH, HOME:dir, TMPDIR:tmpdir(), WATCHPACK_POLLING:'true', NEXT_TELEMETRY_DISABLED:'1', TZ:'UTC',
       AUTH_URL:config.baseURL, NEXTAUTH_URL:config.baseURL, NEXT_PUBLIC_SITE_URL:config.baseURL,
       AUTH_SECRET:process.env.TIOMAN_TEST_AUTH_SECRET, AUTH_TRUST_HOST:'true', OKIM_DISABLE_EMAILS:'1',
-      AUTH_INSTRUCTOR_EMAILS:config.instructorEmail, IRIS_DOCUMENT_EMAIL:config.instructorEmail, TIOMAN_RUN_ID:config.id,
+      OKIM_REGISTRATION_OWNER_USER_ID:'registration-owner-'+config.id, AUTH_INSTRUCTOR_EMAILS:config.instructorEmail, IRIS_DOCUMENT_EMAIL:config.instructorEmail, TIOMAN_RUN_ID:config.id,
     }
     const next = join(dir,'node_modules/next/dist/bin/next')
     async function run(args) {
       const code = await new Promise((done,reject) => {
         child = spawn(process.execPath,[next,...args],{cwd:dir,env,stdio:'inherit'})
         child.once('error',reject)
-        child.once('exit',(code,signal)=> done(signal==='SIGTERM' ? 0 : code ?? 1))
+        child.once('exit',(code,signal)=> done(stopping && (signal === 'SIGTERM' || code === 143) ? 0 : code ?? 1))
       })
       if (code) throw Error('Isolated Next.js exited with code '+code)
     }
     const production = process.env.TIOMAN_BROWSER_BUILD === '1'
-    if (production) await run(['build'])
-    await run([production ? 'start' : 'dev','-H','127.0.0.1','-p',config.port])
+    if (production) await run(['build','--webpack'])
+    if (stopping) return
+    await run([...(production ? ['start'] : ['dev','--webpack']),'-H','127.0.0.1','-p',config.port])
   } finally {
     process.off('SIGTERM',terminate)
     process.off('SIGINT',terminate)
@@ -127,10 +132,10 @@ export async function openTiomanBrowserDb() {
   return local.openTiomanLocal()
 }
 
-export async function openTiomanSession(page, role = 'instructor') {
+export async function openTiomanSession(page, role = 'instructor', registrationOwner = false) {
   const {baseURL,instructorEmail} = runConfig()
   assert.ok(['instructor','customer','diver'].includes(role))
-  const userId = 'tioman-browser-' + randomUUID()
+  const userId = registrationOwner ? 'registration-owner-'+runConfig().id : 'tioman-browser-' + randomUUID()
   const customerId = userId
   const email = role==='instructor' ? instructorEmail : userId+'@example.com'
   const token = randomUUID()

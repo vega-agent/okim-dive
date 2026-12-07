@@ -84,12 +84,14 @@ export function InquiryFacts({ inquiry: i, locale }: { inquiry: PortalInquiry; l
   )
 }
 export default function TiomanBookings({
+  inviteRoster,
   data,
   inquiries,
   source,
   clearSource,
   locale,
 }: {
+  inviteRoster?: (source:import('./portal-divers').RosterInvite)=>void
   data: TiomanPortalData
   inquiries: PortalInquiry[]
   source: PortalInquiry | null
@@ -179,6 +181,7 @@ export default function TiomanBookings({
                         {p.participants.map((d) => (
                           <li key={d.id}>
                             {d.name}
+                            {inviteRoster && <button className="btn btn-secondary btn-compact" onClick={()=>inviteRoster({source:'participant',id:d.id,email:d.email??''})}>{t('Invite to My Okim','邀请加入 My Okim')}</button>}
                             {d.deliveryState !== 'active'
                               ? ' · ' + t(deliveryLabels[d.deliveryState][0], deliveryLabels[d.deliveryState][1])
                               : d.placeSecuredAt && ' · ' + t('Place confirmed', '名额已确认')}

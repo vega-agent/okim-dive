@@ -84,3 +84,6 @@
   .panel { padding: 1.5rem clamp(1.1rem, 5vw, 2rem) 1.75rem; }
   .intro { margin-bottom: 1.35rem; }
 }
+
+.joinField { margin-top: .75rem; }
+.joinField input { display: block; margin-top: .35rem; }

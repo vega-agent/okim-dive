@@ -9,7 +9,9 @@ import TripEditorNav from '@/components/trip-editor-nav'
 import TripMessages from '@/components/trip-messages'
 
 export const dynamic = 'force-dynamic'
-export default async function TripMessagesPage({ params, searchParams }: { params: { id: string }; searchParams: { published?: string; edited?: string } }) {
+export default async function TripMessagesPage({ params: paramsPromise, searchParams: searchParamsPromise }: { params: Promise<{ id: string }>; searchParams: Promise<{ published?: string; edited?: string }> }) {
+  const params = await paramsPromise
+  const searchParams = await searchParamsPromise
   await requirePortalSession()
   if (!db) throw new Error('Database unavailable')
   const [trip] = await db.select().from(trips).where(eq(trips.id, params.id))

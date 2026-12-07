@@ -8,7 +8,8 @@ import TripContentEditor from '@/components/trip-content-editor'
 import '../../../../../../styles/portal-tabs.css'
 
 export const dynamic = 'force-dynamic'
-export default async function TripContentPage({ params }: { params: { id: string } }) {
+export default async function TripContentPage({ params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise
   await requirePortalSession()
   if (!db) throw new Error('Database unavailable')
   const [trip] = await db.select().from(trips).where(eq(trips.id, params.id))

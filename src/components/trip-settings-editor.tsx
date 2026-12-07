@@ -71,6 +71,12 @@ export default function TripSettingsEditor({ trip, consumed, bookingCount, depos
   return <main className="ocean-journey portal trip-editor" data-locale-managed><div className="container">
     <TripEditorNav trip={trip} active="settings" consumed={consumed} actions={navActions} />
 
+    {scheduled && !cancelled && blockers.length > 0 && <details className="portal-warning">
+      <summary>{t('Why can’t I open this trip for booking?', '为什么还不能开放预订？')}</summary>
+      <ul>{blockers.map(b => <li key={b.en}>{t(b.en, b.zh)}</li>)}</ul>
+      <p>{t('Save your changes, then open the trip for booking.', '修改后请先保存，再开放预订。')}</p>
+    </details>}
+
     {issue && <div className="portal-warning" role="alert" tabIndex={-1} ref={notice}>
       {issue.status === 'tioman_enquiry' ? tiomanAction : issue.status === 'conflict' ? <>
         {issue.conflicts.some(c => c.kind === 'activity')
@@ -177,7 +183,7 @@ export default function TripSettingsEditor({ trip, consumed, bookingCount, depos
               depositLabel={t('Deposit', '订金')} dueLabel={t('Due date', '截止日期')}
               addLabel={t('Add second deposit', '添加第二笔订金')} removeLabel={t('Remove second deposit', '移除第二笔订金')} />
           </div>
-          <label className={flag('balanceDueDate').cls.trim() || undefined} data-tip={flag('balanceDueDate').tip}><span>{t('Final payment due date', '尾款截止日期')}{flag('balanceDueDate').tip && <span className="blocker-dot" aria-hidden="true" />}</span><input name="balanceDueDate" type="date" defaultValue={trip.balanceDueDate ?? ''} disabled={cancelled || balance === 0} /></label>
+          <label className={flag('balanceDueDate').cls.trim() || undefined} data-tip={flag('balanceDueDate').tip}><span>{t('Final payment due date', '尾款截止日期')}{flag('balanceDueDate').tip && <span className="blocker-dot" aria-hidden="true" />}</span><input name="balanceDueDate" type="date" aria-describedby={flag('balanceDueDate').tip ? 'balance-due-help' : undefined} defaultValue={trip.balanceDueDate ?? ''} disabled={cancelled || balance === 0} />{flag('balanceDueDate').tip && <small id="balance-due-help">{flag('balanceDueDate').tip}</small>}</label>
           <p className="portal-hint">{t('Points rate', '积分汇率')}: {Number(trip.rmRate).toFixed(4)} · {t('fixed when the trip was created', '行程创建时锁定')}</p>
           <p className="portal-currency span-2">{t('Deposits total', '订金合计')} {money(depTotal)} · {t('Balance', '尾款')} {money(balance)}</p>
         </div>

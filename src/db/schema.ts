@@ -667,3 +667,38 @@ export const tiomanEntitlements = pgTable('tioman_entitlements', {
   check('tioman_entitlements_normalized_email_check', sql`${t.normalizedEmail} IS NULL OR
     (${t.normalizedEmail} <> '' AND ${t.normalizedEmail} = lower(btrim(${t.normalizedEmail})))`),
 ])
+
+// A null target identifies a shareable invitation.
+export const registrationInvitations = pgTable('registration_invitations', {
+  id: text('id').primaryKey(),
+  creator: text('creator').notNull().references(() => users.id),
+  operationKey: text('operation_key').notNull(),
+  targetEmail: text('target_email'),
+  cap: integer('cap').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull().default(sql`now() + interval '168 hours'`),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  predecessor: text('predecessor').unique().references((): AnyPgColumn => registrationInvitations.id),
+}, t => [
+  uniqueIndex('registration_creator_operation').on(t.creator,t.operationKey),
+  check('registration_cap',sql`${t.cap}>0 AND (${t.targetEmail} IS NULL OR ${t.cap}=1)`),
+  check('registration_target',sql`${t.targetEmail} IS NULL OR (${t.targetEmail}=lower(btrim(${t.targetEmail})) AND ${t.targetEmail}<>'')`),
+  check('registration_lifetime',sql`${t.expiresAt} - ${t.createdAt} = interval '168 hours'`),
+])
+export const registrationChallenges = pgTable('registration_challenges', {
+  digest: text('digest').primaryKey(),
+  invitationId: text('invitation_id').notNull().references(() => registrationInvitations.id),
+  email: text('email').notNull(),
+  preferredName: text('preferred_name').notNull(),
+  locale: text('locale').notNull(),
+  destination: text('destination').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  handoffDigest: text('handoff_digest').unique(),
+}, t => [index('registration_challenge_expiry').on(t.expiresAt),check('registration_locale',sql`${t.locale} IN ('en','zh')`)])
+export const registrationJoins = pgTable('registration_joins', {
+  invitationId: text('invitation_id').notNull().references(() => registrationInvitations.id),
+  userId: text('user_id').primaryKey().references(() => users.id),
+  customerId: text('customer_id').notNull().unique().references(() => customers.id),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, t => [index('registration_joins_by_invitation').on(t.invitationId)])

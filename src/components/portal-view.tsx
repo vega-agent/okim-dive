@@ -7,6 +7,7 @@
 // from the card (never re-enter known data). Buttons restyled portal-scoped:
 // Deep Sea primary, white secondary, coral only on destructive confirms.
 // Identifiers explained once; payment UUIDs never displayed (§13/§14).
+import PortalDivers, {type RosterInvite} from './portal-divers'
 import TiomanBookings, {InquiryFacts} from './tioman-booking-form'
 import type {PortalInquiry,TiomanPortalData} from '@/lib/tioman-portal-data'
 import {tiomanInquiryKind} from '@/lib/tioman-options'
@@ -34,6 +35,7 @@ type Booking = PortalBookingRow & { guestEmail: string | null; customerId: strin
  redemption: Redemption | null; pendingChange:PendingDateChange|null; eligibilityStatus: string; balanceAmount: string | null; holdExpiresAt: string | null; paymentToday: string | null; summary: BookingPaymentSummary | null; declarations: Record<string, unknown> }
 type Inquiry = PortalInquiry
 type Data = {
+  manageInvitations:boolean
   manifest: Booking[]
   receipts: { id: string; bookingId: string; number: number; paidOn: string | null; refundableMinor: number; amount: string; currency: string; kind: string }[]
   queue: Inquiry[]
@@ -45,7 +47,7 @@ type Data = {
 }
 
 type Tone = 'pending' | 'ok' | 'bad' | 'neutral'
-type Tab = 'actions' | 'trips' | 'money' | 'settings'
+type Tab = 'divers' | 'actions' | 'trips' | 'money' | 'settings'
 type DialogState =
   | { kind: 'amount'; booking: Booking }
   | { kind: 'postponement'; booking: Booking }
@@ -92,7 +94,7 @@ const CAP = 5
 const BOOKINGS_CAP = 10
 const HASH_TAB: Record<string, Tab> = {
   requests: 'actions', record: 'actions', verify: 'actions', inquiries: 'actions', refunds: 'actions', completions: 'actions',
-  bookings: 'trips', trips: 'trips',
+  divers:'divers', bookings: 'trips', trips: 'trips',
   finance: 'money', points: 'money', receipts: 'money',
   policies: 'settings', settings: 'settings',
 }
@@ -115,6 +117,8 @@ function Fold({ id, icon, title, count, open, help, children }: { id?: string; i
 export default function PortalView({ data, updates }: { data: Data; updates?: ReactNode }) {
   const locale = useLocale()
   const [tiomanSource,setTiomanSource]=useState<Inquiry|null>(null)
+  const [inviteSource,setInviteSource]=useState<RosterInvite|null>(null)
+  function inviteRoster(source:RosterInvite) { setInviteSource(source);setTab('divers') }
   const [tab, setTab] = useState<Tab>('actions')
   const [paymentSaving, setPaymentSaving] = useState(false)
   const [dialog, setDialog] = useState<DialogState>(null)
@@ -144,6 +148,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
   const receiptLink = (p: Data['receipts'][number]) => <a href={'/receipt/' + encodeURIComponent(p.id)}>{p.kind === 'refund' ? t('Refund', '退款') : t('Payment', '收款')} · {p.paidOn && p.paidOn + ' · '}{p.kind === 'refund' ? '−' : ''}{money(p.currency, p.amount)} · {t('Receipt', '凭证')} {p.number}</a>
   const newInquiries = data.queue.filter(i => i.status === 'new')
   const refundBookings = data.manifest.filter(b => (b.summary?.refundOutstandingMinor??0)>0)
+  // eslint-disable-next-line react-hooks/purity -- Re-evaluate trip deadlines whenever the portal renders.
   const now = Date.now()
   const completionTrips = data.trips
     .filter(tr => tr.travelEnd && new Date(tr.travelEnd).getTime() <= now && !['draft', 'cancelled'].includes(tr.status))
@@ -165,11 +170,11 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
   // Deep links (/portal#verify etc.) open the owning tab, then scroll.
   useEffect(() => {
     const h = window.location.hash.replace('#', '')
-    if (HASH_TAB[h]) {
+    if (HASH_TAB[h] && (h!=='divers'||data.manageInvitations)) {
       setTab(HASH_TAB[h])
       requestAnimationFrame(() => document.getElementById(h)?.scrollIntoView())
     }
-  }, [])
+  }, [data.manageInvitations])
 
   const tabs: [Tab, string, string, number | null, string][] = [
     ['actions', 'Actions', '待办事项', actionsCount, '/assets/icons/ui-dive-flag.webp'],
@@ -177,6 +182,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
     ['money', 'Money', '财务', null, '/assets/icons/ui-pearl.webp'],
     ['settings', 'Settings', '设置', null, '/assets/icons/ui-anchor.webp'],
   ]
+  if (data.manageInvitations) tabs.push(['divers','Divers','潜水员',null,'/assets/icons/ui-diver.webp'])
   const onTabKey = (event: React.KeyboardEvent, index: number) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
     event.preventDefault()
@@ -206,6 +212,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
       </span>
     </div>
     <p className="portal-booking-meta">{tripName(b)} · {b.id}</p>
+    {data.manageInvitations && !b.customerId && <button className="btn btn-secondary btn-compact" onClick={()=>inviteRoster({source:'booking',id:b.id,email:b.guestEmail??''})}>{t('Invite to My Okim','邀请加入 My Okim')}</button>}
     {b.guestEmail && <p className="portal-booking-meta">{t('Guest booking', '访客预订')} · {b.guestEmail}</p>}
     {b.guestMail.length > 0 && <details className="portal-payment-history">
       <summary>{t('Guest emails', '访客预订邮件')}</summary>
@@ -253,7 +260,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
       {tabs.map(([id, en, zh, count, icon], i) => <button
         key={id} type="button" role="tab" id={`portal-tab-${id}`} className="portal-tab"
         aria-selected={tab === id} aria-controls={`portal-panel-${id}`} tabIndex={tab === id ? 0 : -1}
-        onClick={() => setTab(id)} onKeyDown={e => onTabKey(e, i)}>
+        onClick={() => {setInviteSource(null);setTab(id)}} onKeyDown={e => onTabKey(e, i)}>
         <img className="portal-tab-icon" src={icon} alt="" width={20} height={20} />
         {t(en, zh)}{count !== null && <span className="portal-tab-count">{count}</span>}
       </button>)}
@@ -262,7 +269,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
     {savedReceipt && <p className="portal-payment-confirmation" role="status">{t('Payment recorded', '收款已登记')} · {savedReceipt.bookingId} · <a className="text-link" href={savedReceipt.url}>{t('View receipt', '查看收据')}</a></p>}
     {/* ---------- ACTIONS ---------- */}
     <section id="portal-panel-actions" role="tabpanel" aria-labelledby="portal-tab-actions" hidden={tab !== 'actions'}>
-      <TiomanBookings data={data.tioman} inquiries={data.queue} source={tiomanSource} clearSource={()=>setTiomanSource(null)} locale={locale} />
+      <TiomanBookings inviteRoster={data.manageInvitations?inviteRoster:undefined} data={data.tioman} inquiries={data.queue} source={tiomanSource} clearSource={()=>setTiomanSource(null)} locale={locale} />
       {actionsCount === 0 ? empty('All caught up', '全部处理完毕', 'No payments, refunds, completions or inquiries waiting for you.', '暂无待处理的付款、退款、完成标记或咨询。') : <>
         <Fold id="requests" icon="/assets/icons/ui-dive-flag.webp" title={t('Payments to receive', '待收款项')} count={requests.length} open={requests.length > 0}>
           {requests.length === 0 ? <p className="portal-hint">{t('No outstanding payments.', '暂无待收款项。')}</p> : requests.map(({ booking: b, summary, next }) => {
@@ -345,6 +352,9 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
       </>}
     </section>
 
+    {data.manageInvitations && <section id="portal-panel-divers" role="tabpanel" aria-labelledby="portal-tab-divers" hidden={tab!=='divers'}>
+      {tab==='divers' && <PortalDivers key={inviteSource?.id??'directory'} roster={inviteSource}/>}
+    </section>}
     {/* ---------- TRIPS ---------- */}
     <section id="portal-panel-trips" role="tabpanel" aria-labelledby="portal-tab-trips" hidden={tab !== 'trips'}>
       <PortalTrips trips={data.trips} manifest={data.manifest} renderBooking={bookingRow} />

@@ -26,7 +26,7 @@ export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = { title: 'My Okim - Okim Dive' }
 
-export default async function MyOkimPage() {
+export default async function MyOkimPage({searchParams}:{searchParams:Promise<{registration?:string}>}) {
   const session = await auth()
   if (!session?.user?.id) return <AccountSignIn area="myokim" />
   if (!session.user.customerId) redirect('/book')
@@ -142,7 +142,7 @@ export default async function MyOkimPage() {
   return (
     <>
       <main className="ocean-journey my-okim" data-locale-managed>
-        <MyOkimView data={JSON.parse(JSON.stringify(data))} />
+        <MyOkimView missingTrip={(await searchParams).registration==='trip-unavailable'} data={JSON.parse(JSON.stringify(data))} />
       </main>
       <SiteFooter />
     </>

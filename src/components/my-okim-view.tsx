@@ -1,5 +1,7 @@
 'use client'
 
+import Link from 'next/link'
+
 // M6 My Okim view — read-only (MVP-SPEC §10): no forms, no mutation actions.
 // Owner revision 2026-11-21: tabbed layout — Upcoming trips is the default after
 // login; Past trips (compact rows, capped with show-all) and Points live on their
@@ -195,11 +197,12 @@ function BookingGroup({ b, profile, locale }: { b: Booking; profile: Record<stri
   </div>
 }
 
-export default function MyOkimView({ data }: { data: Data }) {
+export default function MyOkimView({ data, missingTrip }: { data: Data; missingTrip?:boolean }) {
   const locale = useLocale(undefined, next => void setCustomerLocale(next))
   const [tab, setTab] = useState<Tab>('upcoming')
   const [showAllPast, setShowAllPast] = useState(false)
   // Deep link (/myokim#profile) opens the Profile tab.
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- Synchronize browser state after hydration.
   useEffect(() => { if (window.location.hash === '#profile') setTab('profile') }, [])
   const t = (en: string, zh: string) => locale === 'zh' ? zh : en
   const money = (currency: string, amount: string) => `${currency} ${Number(amount).toFixed(2)}`
@@ -228,6 +231,8 @@ export default function MyOkimView({ data }: { data: Data }) {
   return <div className="container">
     <header className="my-head">
       <AccountHeading title={t('My Okim', '我的 Okim')} logoutLabel={t('Log out', '退出登录')} />
+      {missingTrip && <p role="status">{t('That trip is no longer available for booking.','该行程已无法预订。')}</p>}
+      {data.customer.name && <p className="my-meta">{data.customer.name}</p>}
       <p className="my-lede">{t('Your bookings and Okim Points in one place. Bookings and points are read-only — contact Iris to make changes; profile details are self-declared.', '你的预订与 Okim 积分尽在于此。预订与积分只读——如需更改请联系 Iris；个人资料为自行申报。')}</p>
     </header>
     <div className="my-tabs" role="tablist" aria-label={t('My Okim sections', '我的 Okim 栏目')}>
@@ -257,7 +262,7 @@ export default function MyOkimView({ data }: { data: Data }) {
       {upcoming.length === 0 ? <div className="portal-empty">
         <h3>{t('No upcoming trips', '暂无即将出行的行程')}</h3>
         <p>{t('Your bookings will appear here after you book a trip.', '预订行程后，将显示在此处。')}</p>
-        <a className="btn btn-primary" href="/trips">{t('Browse trips', '浏览行程')}</a>
+        <Link className="btn btn-primary" href="/trips">{t('Browse trips', '浏览行程')}</Link>
       </div> : upcoming.map(b => <BookingGroup key={b.id} b={b} profile={data.customer.diverProfile} locale={locale} />)}
     </section>
 

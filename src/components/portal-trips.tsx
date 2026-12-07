@@ -65,6 +65,7 @@ export default function PortalTrips({ trips, manifest, renderBooking }: {
   const [closing, setClosing] = useState<PortalTrip | null>(null)
   const date = (iso: string | null) => iso ? new Date(iso).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—'
   const badge = (text: string, tone: string) => <span className={`status-badge tone-${tone}`}>{text}</span>
+  // eslint-disable-next-line react-hooks/purity -- Re-evaluate trip deadlines whenever the portal renders.
   const now = Date.now()
   const ended = (trip: PortalTrip) => !!trip.travelEnd && new Date(trip.travelEnd).getTime() <= now
   const upcoming = trips.filter(tr => !ended(tr)).sort((a, b) => (a.travelStart ?? '9999').localeCompare(b.travelStart ?? '9999'))

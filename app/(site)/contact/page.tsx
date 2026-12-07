@@ -10,7 +10,8 @@ export const metadata: Metadata = {
   description: 'Tell us where you are in your diving journey. Ask about courses, Tioman diving, or an organised trip with Okim Dive.',
 }
 
-export default function ContactPage({searchParams}: {searchParams: {interest?: string | string[]}}) {
+export default async function ContactPage({searchParams: searchParamsPromise}: {searchParams: Promise<{interest?: string | string[]}>}) {
+  const searchParams = await searchParamsPromise
   const requested = searchParams.interest
   const interest = typeof requested === 'string' && tiomanInquiryKind(requested) ? requested : ''
 

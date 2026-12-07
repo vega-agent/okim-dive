@@ -5,6 +5,8 @@
  * Customer identity (§3): CUS-xxx created only AFTER email verification,
  * provisioned in the session callback (database strategy fires post-verify).
  */
+import { createVerifiedAuthUser } from './lib/registration-verification'
+import type { Adapter } from 'next-auth/adapters'
 import NextAuth, { AuthError } from 'next-auth'
 import { reserveInvitationSend } from '@/lib/invitation-send-budget'
 import { localEmailsDisabled } from '@/lib/local-email-gate'
@@ -41,6 +43,10 @@ const HOURLY_CAP = 5
 
 // Auth.js only re-throws AuthError instances to signIn({ redirect: false });
 // a plain Error is swallowed and converted into a success redirect.
+class MagicLinkDeliveryFailed extends AuthError {
+  static type = 'MagicLinkDeliveryFailed'
+}
+
 class MagicLinkRateLimit extends AuthError {
   static type = 'MagicLinkRateLimit'
   constructor(kind: 'EMAIL_COOLDOWN' | 'EMAIL_RATE_LIMIT') { super(kind) }
@@ -102,14 +108,12 @@ export async function maySignIn(email: string) {
 export const { handlers, auth, signIn, signOut } = NextAuth({
   // Vercel is auto-trusted; this keeps local dev and any future host working (portability §2).
   trustHost: true,
-  adapter: db
-    ? (DrizzleAdapter(db, {
-        usersTable: users,
-        accountsTable: accounts,
-        sessionsTable: sessions,
-        verificationTokensTable: verificationTokens,
-      }) as never)
-    : undefined,
+  adapter: db ? {
+    ...DrizzleAdapter(db, { usersTable:users, accountsTable:accounts, sessionsTable:sessions, verificationTokensTable:verificationTokens }),
+    async createUser(profile) {
+      return transactionDb!.transaction(tx => createVerifiedAuthUser(tx,profile))
+    },
+  } satisfies Adapter : undefined,
   providers: [
     Resend({
       apiKey: process.env.RESEND_API_KEY,
@@ -129,7 +133,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           subject: 'Your Okim Dive sign-in link · 你的 Okim Dive 登录链接',
           html: magicLinkEmail(url),
         })
-        if (error) throw new Error(`EMAIL_SEND_FAILED: ${error.message}`)
+        if (error) throw new MagicLinkDeliveryFailed('Sign-in mail unavailable')
       },
     }),
   ],
@@ -146,6 +150,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
   },
   callbacks: {
+    async redirect({ url, baseUrl }) {
+      const origin = new URL(process.env.AUTH_URL || baseUrl).origin
+      try {
+        const target = new URL(url, origin)
+        if (target.origin === origin) return target.href
+      } catch { /* Fall back to the configured application host. */ }
+      return origin
+    },
     async signIn({ user }) {
       return !!user.email && maySignIn(user.email.trim().toLowerCase())
     },

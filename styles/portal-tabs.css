@@ -286,3 +286,6 @@ main.portal label.portal-complete { display: inline-flex; align-items: center; g
 
 .portal-guest-mail { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; padding: .5rem 0; }
 .portal-guest-mail > span, .portal-booking-meta { overflow-wrap: anywhere; }
+
+.portal-directory-row { padding-block: .65rem; overflow-wrap: anywhere; }
+.portal-directory-row + .portal-directory-row { border-top: 1px solid var(--whisper-border); }

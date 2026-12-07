@@ -59,6 +59,12 @@ export function localCalendarDate(now: Date, timeZone: string): string {
   return parts.year.padStart(4, '0') + '-' + parts.month + '-' + parts.day
 }
 
+export class PaymentDueDateError extends RangeError {
+  constructor(readonly stage: StageInput, readonly problem: 'missing' | 'departure' | 'order', readonly limit: string) {
+    super('Positive stages need increasing due dates before departure')
+  }
+}
+
 function orderedStages(priceMinor: number, stages: StageInput[], departure?: string): StageInput[] {
   nonnegativeInteger(priceMinor)
   if (stages.length !== 2 && stages.length !== 3) throw new RangeError('Expected one or two deposits and a final stage')
@@ -79,9 +85,9 @@ function orderedStages(priceMinor: number, stages: StageInput[], departure?: str
     total = nonnegativeInteger(total + stage.amountMinor)
     if (stage.dueDate !== null) validateDate(stage.dueDate)
     if (stage.amountMinor > 0) {
-      if (!stage.dueDate || stage.dueDate <= previousDate || (departure && stage.dueDate >= departure)) {
-        throw new RangeError('Positive stages need increasing due dates before departure')
-      }
+      if (!stage.dueDate) throw new PaymentDueDateError(stage, 'missing', '')
+      if (departure && stage.dueDate >= departure) throw new PaymentDueDateError(stage, 'departure', departure)
+      if (stage.dueDate <= previousDate) throw new PaymentDueDateError(stage, 'order', previousDate)
       previousDate = stage.dueDate
     }
   }

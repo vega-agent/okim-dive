@@ -1,5 +1,5 @@
 import type { SalesMode } from './trip-sales'
-import { localCalendarDate, parseMoneyMinor, validatePaymentSchedule, type StageInput } from './payment-schedule'
+import { localCalendarDate, parseMoneyMinor, PaymentDueDateError, validatePaymentSchedule, type StageInput } from './payment-schedule'
 
 export type Locale = 'en' | 'zh'
 
@@ -166,8 +166,20 @@ export function publishBlockers(trip: TripFacts & TripContent, deposits: TripDep
   if (!(price > 0)) blockers.push({ en: 'Set a price above 0', zh: '请设置大于 0 的价格', fields: ['price'] })
   try {
     buildTripStages(trip, deposits)
-  } catch {
-    blockers.push({ en: 'Set one or two positive deposits within the price. Give each payable stage a later due date before departure.',
+  } catch (error) {
+    if (error instanceof PaymentDueDateError) {
+      const final = error.stage.kind === 'final'
+      const en = final ? 'final payment' : `deposit ${error.stage.position}`
+      const zh = final ? '尾款' : `第 ${error.stage.position} 笔订金`
+      const fields = [final ? 'balanceDueDate' : 'deposits']
+      if (error.problem === 'departure') {
+        blockers.push({ en: `Choose a due date for the ${en} before departure (${error.limit}).`, zh: `请将${zh}截止日期设在出发日（${error.limit}）之前。`, fields })
+      } else if (error.problem === 'order') {
+        blockers.push({ en: `Choose a due date for the ${en} after ${error.limit}.`, zh: `请将${zh}截止日期设在 ${error.limit} 之后。`, fields })
+      } else {
+        blockers.push({ en: `Enter a due date for the ${en}.`, zh: `请填写${zh}截止日期。`, fields })
+      }
+    } else blockers.push({ en: 'Set one or two positive deposits within the price. Give each payable stage a later due date before departure.',
       zh: '请设置一至两笔订金，总额不超过行程价格。各笔应付款的截止日期须依次递增，并早于出发日。', fields: ['deposits', 'balanceDueDate'] })
   }
   if (!(trip.capacity >= 1)) blockers.push({ en: 'Capacity must be at least 1', zh: '名额至少为 1', fields: ['capacity'] })

@@ -1,3 +1,4 @@
+import { registrationOwner } from '@/lib/registration-owner'
 import { requirePortalSession } from '@/lib/portal-session'
 import { missingAcknowledgment } from '@/lib/booking-notifications'
 import { readPaymentBooks } from '@/lib/payment-queries'
@@ -90,6 +91,7 @@ export default async function PortalPage() {
   const deadlines = new Map(claims.map(c => [c.bookingId, c.deadline]))
   const receiptCounts = new Map<string, number>()
   const data = {
+    manageInvitations:Boolean(await registrationOwner()),
     manifest: manifest.map(b => ({ ...b, guestMail: guestMail.filter(m => m.bookingId === b.id), claimDeadline: deadlines.get(b.id)?.toISOString(), redemption: redemptionFor(b), pendingChange:pendingChange(b.id,b.productId), customerName: (b.guestEmail ? String(b.declarations.name) : customerNames[b.customerId ?? '']) || b.id, tripTitle: tripTitles[b.productId] ?? null, sample: tripSample[b.productId] ?? false, holdExpiresAt: b.holdExpiresAt?.toISOString() ?? null, summary: summaries.get(b.id) ?? null,
       paymentToday: b.departureTimezone ? localCalendarDate(new Date(), b.departureTimezone) : null })),
     tioman,

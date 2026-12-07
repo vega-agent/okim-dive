@@ -5,16 +5,14 @@
  * Server-only.
  */
 import { eq, sql } from 'drizzle-orm'
-import { db } from '@/db'
+import { db, transactionDb } from '@/db'
+import type { PaymentTransaction } from './payment-queries'
 import { customers, signupNames } from '@/db/schema'
 
-async function nextCustomerId(): Promise<string> {
-  const rows = await db!.select({ id: customers.id }).from(customers)
-  const max = rows.reduce((acc, row) => {
-    const n = Number(row.id.replace(/^CUS-/, ''))
-    return Number.isFinite(n) ? Math.max(acc, n) : acc
-  }, 0)
-  return `CUS-${String(max + 1).padStart(3, '0')}`
+export async function nextCustomerId(tx: PaymentTransaction): Promise<string> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('okim-customer-id'))`)
+  const result = await tx.execute(sql`SELECT coalesce(max(substring(id from '^CUS-([0-9]+)$')::numeric),0)+1 AS next FROM customers`)
+  return 'CUS-'+String(result.rows[0].next).padStart(3,'0')
 }
 
 // Atomic take of the name stashed at the email step; '' when absent or taken
@@ -46,10 +44,14 @@ export async function ensureCustomerForUser(userId: string, email: string, name:
   const displayName = (name ?? '').trim() || await takeSignupName(email)
   // Two concurrent first sessions: unique email index prevents duplicates.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const id = await nextCustomerId()
     try {
-      await db!.insert(customers).values({ id, userId, name: displayName, email, locale: 'en' })
-      return id
+      return await transactionDb!.transaction(async tx => {
+        const id = await nextCustomerId(tx)
+        const [known] = await tx.select({ id: customers.id }).from(customers).where(eq(customers.userId,userId)).limit(1)
+        if (known) return known.id
+        await tx.insert(customers).values({ id, userId, name: displayName, email, locale: 'en' })
+        return id
+      })
     } catch {
       const again = await db!.select({ id: customers.id }).from(customers).where(eq(customers.userId, userId)).limit(1)
       if (again[0]) return again[0].id
