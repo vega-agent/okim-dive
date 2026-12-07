@@ -124,6 +124,7 @@ export async function seedRewardClass(pool, actor, sponsor, graduate, returning)
           await db.query('DELETE FROM ' + table + ' WHERE booking_id=$1', [id])
         await db.query('DELETE FROM bookings WHERE id=$1', [id])
         await db.query('DELETE FROM trips WHERE id=$1', [id])
+        await db.query('DELETE FROM tioman_document_mail WHERE activity_id=$1', [id])
         const financial = [
           ['tioman_outcomes', 'activity_id=$1'],
           ['tioman_refunds', 'allocation_id IN (SELECT id FROM tioman_allocations WHERE activity_id=$1)'],

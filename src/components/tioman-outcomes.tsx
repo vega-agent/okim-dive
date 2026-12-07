@@ -49,6 +49,7 @@ export default function TiomanOutcomes({
     e.preventDefault()
     if (pending) return
     const form = new FormData(e.currentTarget)
+    if (form.get('outcome') === 'complete') form.set('documentLocale', locale)
     form.set('activityId', activity.id)
     form.set('participantId', diver.id)
     form.set('expectedVersion', String(activity.version))

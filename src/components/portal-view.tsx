@@ -8,6 +8,7 @@
 // Deep Sea primary, white secondary, coral only on destructive confirms.
 // Identifiers explained once; payment UUIDs never displayed (§13/§14).
 import PortalDivers, {type RosterInvite} from './portal-divers'
+import TiomanDocumentList from './tioman-document-list'
 import TiomanBookings, {InquiryFacts} from './tioman-booking-form'
 import type {PortalInquiry,TiomanPortalData} from '@/lib/tioman-portal-data'
 import {tiomanInquiryKind} from '@/lib/tioman-options'
@@ -400,6 +401,9 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
         </div>
       </Fold>
 
+      {data.tioman.documents.length > 0 && <Fold id="tioman-documents" title={t('Tioman documents', '刁曼岛单据')} count={data.tioman.documents.length}>
+        <TiomanDocumentList documents={data.tioman.documents} messages={data.tioman.documentMail} />
+      </Fold>}
       <Fold id="receipts" title={t('Payments and refunds', '收款与退款')} count={data.receipts.length}>
         {data.receipts.length === 0 ? <p className="portal-hint">{t('Receipts appear here after verification.', '核实付款后，收据将显示在此处。')}</p> : <ul className="portal-list portal-receipts">
           {data.receipts.map(p => <li key={p.id}>{p.bookingId} · {diverName(p.bookingId)} · {receiptLink(p)}</li>)}

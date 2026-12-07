@@ -4,6 +4,7 @@
  */
 import { type AnyPgColumn, pgTable, text, timestamp, integer, numeric, boolean, json, jsonb, date, check, foreignKey, primaryKey, uniqueIndex, index } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
+import type { TiomanDocumentFacts } from '../lib/tioman-document-format'
 
 /* ---------- Auth.js tables (Drizzle adapter shape) ---------- */
 
@@ -537,6 +538,7 @@ export const tiomanTransfers = pgTable('tioman_transfers', {
   version: integer('version').notNull(),
   createdAt: timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
 }, t => [
+  index('tioman_transfer_document_owner').on(t.payerUserId),
   uniqueIndex('tioman_transfer_activity').on(t.id,t.activityId),
   check('tioman_transfer_positive',sql`${t.totalMinor} > 0 AND ${t.version} > 0`),
   check('tioman_transfer_identity',sql`btrim(${t.payerName}) <> '' AND btrim(${t.reference}) <> '' AND coalesce(nullif(btrim(${t.payerEmail}),''),nullif(btrim(${t.payerPhone}),'')) IS NOT NULL`),
@@ -575,6 +577,8 @@ export const tiomanPriceChanges = pgTable('tioman_price_changes', {
 }, t=>[check('tioman_price_change_valid',sql`${t.oldFeeMinor} >= 0 AND ${t.newFeeMinor} >= 0 AND btrim(${t.reason}) <> ''`)])
 
 export const tiomanRefunds = pgTable('tioman_refunds', {
+  documentSnapshot: jsonb('document_snapshot').$type<TiomanDocumentFacts>(),
+  documentUserId: text('document_user_id').references(() => users.id),
   id:text('id').primaryKey(),
   mutationKey:text('mutation_key').notNull().unique(),
   fingerprint:text('fingerprint').notNull(),
@@ -586,6 +590,7 @@ export const tiomanRefunds = pgTable('tioman_refunds', {
   actorId:text('actor_id').notNull().references(()=>users.id),
   createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
 }, t=>[
+  index('tioman_refund_document_owner').on(t.documentUserId),
   index('tioman_refunds_allocation').on(t.allocationId),
   check('tioman_refund_valid',sql`${t.amountMinor} > 0 AND ${t.version} > 0 AND btrim(${t.reason}) <> ''`),
 ])
@@ -604,6 +609,8 @@ export const tiomanDecisions = pgTable('tioman_decisions', {
 
 
 export const tiomanOutcomes = pgTable('tioman_outcomes', {
+  documentSnapshot: jsonb('document_snapshot').$type<TiomanDocumentFacts>(),
+  documentUserId: text('document_user_id').references(() => users.id),
   id:text('id').primaryKey(),
   activityId:text('activity_id').notNull(),
   participantId:text('participant_id').notNull(),
@@ -617,8 +624,25 @@ export const tiomanOutcomes = pgTable('tioman_outcomes', {
   visitDelivered:boolean('visit_delivered').notNull(),
   recordedAt:timestamp('recorded_at',{withTimezone:true}).notNull(),
 }, t=>[
+  check('tioman_invoice_on_completion', sql`${t.documentSnapshot} IS NULL OR ${t.outcome} = 'complete'`),
+  index('tioman_invoice_document_owner').on(t.documentUserId),
   foreignKey({columns:[t.participantId,t.activityId],foreignColumns:[tiomanParticipants.id,tiomanParticipants.activityId]}),
   uniqueIndex('tioman_first_completion').on(t.participantId).where(sql`${t.outcome}='complete'`),
+])
+
+export const tiomanDocumentMail = pgTable('tioman_document_mail', {
+  id: text('id').primaryKey(),
+  activityId: text('activity_id').notNull().references(() => tiomanActivities.id),
+  recipient: text('recipient'),
+  sender: text('sender'),
+  subject: text('subject').notNull(),
+  body: text('body').notNull(),
+  status: text('status', {enum: ['pending','sending','suppressed','accepted','failed','uncertain','review']}).notNull().default('pending'),
+  firstAttemptAt: timestamp('first_attempt_at', {withTimezone:true}),
+  attemptedAt: timestamp('attempted_at', {withTimezone:true}),
+}, t => [
+  index('tioman_mail_activity').on(t.activityId),
+  check('tioman_document_mail_status', sql`${t.status} IN ('pending','sending','suppressed','accepted','failed','uncertain','review')`),
 ])
 
 export const tiomanVisits = pgTable('tioman_visits', {

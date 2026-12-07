@@ -13,12 +13,14 @@ import {
   tiomanParties as p,
 } from '@/db/schema'
 import { classAttendanceRecorded, tiomanAccountColumns } from './tioman-finance'
+import { listTiomanDocuments } from './tioman-documents'
+import { tiomanDocumentMail as mail } from '@/db/schema'
 import { localCalendarDate } from './payment-schedule'
 
 /** Called by the authenticated instructor portal after requirePortalSession. */
 export async function readTiomanPortal() {
   if (!transactionDb) throw Error('Database unavailable')
-  const [instructors, activities, parties, participants, sources, visits] = await transactionDb.transaction(
+  const [instructors, activities, parties, participants, sources, visits, documents, documentMail] = await transactionDb.transaction(
     async (db) =>
       Promise.all([
         db.select({ id: i.id, name: i.name, isIris: i.isIris }).from(i).orderBy(desc(i.isIris), asc(i.name)),
@@ -111,6 +113,8 @@ export async function readTiomanPortal() {
           })
           .from(visit)
           .orderBy(asc(visit.startDay), asc(visit.id)),
+        listTiomanDocuments(db, {portal: true}),
+        db.select({id: mail.id, status: mail.status, recipient: mail.recipient}).from(mail),
       ]),
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   )
@@ -175,7 +179,7 @@ export async function readTiomanPortal() {
     0,
   )
   return {
-    instructors,
+    instructors, documents, documentMail,
     pendingDivers,
     overdueCount,
     today,

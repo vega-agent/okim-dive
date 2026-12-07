@@ -101,9 +101,13 @@ test('Mei transfers RM1700 for two divers across parties: one receipt, two exact
     await assert.rejects(record(form()), /Injected before commit/)
     injectFailure = false
     assert.deepEqual(await counts(), { transfers: 0, allocations: 0, version: 1 })
+    const messageCount = async () => (await pool.query(
+      'SELECT count(*)::int AS n FROM tioman_document_mail WHERE activity_id=$1', [actor])).rows[0].n
+    assert.equal(await messageCount(), 0, 'rolled-back payments leave no mail to send')
     const [saved, replayed] = await Promise.all([record(form()), record(form())])
     assert.equal(saved.status, 'saved')
     assert.deepEqual(saved, replayed)
+    assert.equal(await messageCount(), 1, 'concurrent replays queue one document')
     assert.equal((await record(form({ reference: 'DIFFERENT' }))).field, 'mutationKey')
     const rows = await pool.query(
       'SELECT a.amount_minor, r.id FROM tioman_allocations a JOIN tioman_receipts r USING(transfer_id) WHERE transfer_id=$1 ORDER BY a.participant_id',
@@ -291,6 +295,7 @@ async function clean(pool, actor) {
   const tables = ['tioman_receipts', 'tioman_allocations', 'tioman_transfers', 'tioman_price_changes']
   try {
     await client.query('BEGIN')
+    await client.query('DELETE FROM tioman_document_mail WHERE activity_id=ANY($1)', [[actor, actor + 'other']])
     for (const table of tables) await client.query('ALTER TABLE ' + table + ' DISABLE TRIGGER tioman_cash_immutable')
     for (const table of tables.slice(0, 2))
       await client.query(

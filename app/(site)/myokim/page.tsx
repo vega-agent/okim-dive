@@ -12,6 +12,7 @@ import { auth } from '@/auth'
 import { db, transactionDb } from '@/db'
 import { claimGuestPoints } from '@/lib/overseas-guest-claims'
 import { claimEligibleTiomanAwards } from '@/lib/tioman-rewards'
+import { listTiomanDocuments } from '@/lib/tioman-documents'
 import { readIssuedTiomanLots } from '@/lib/tioman-issued-lots'
 import { auditLog, customers, invoices, messageReads, pointsLedger, settings, tripMessages, trips } from '@/db/schema'
 import SiteFooter from '@/components/site-footer'
@@ -39,7 +40,7 @@ export default async function MyOkimPage({searchParams}:{searchParams:Promise<{r
   if (!customer) redirect('/book')
 
   await transactionDb.transaction(tx => claimGuestPoints(tx, customer.email.trim().toLowerCase(), userId))
-  const [book, { ledgerRows, issued }, [pointsRules]] = await Promise.all([
+  const [book, { ledgerRows, issued }, [pointsRules], documents] = await Promise.all([
     readPaymentBooks({ customerId, userId }),
     transactionDb.transaction(async tx => {
       await claimEligibleTiomanAwards(tx, customerId, userId, new Date())
@@ -47,6 +48,7 @@ export default async function MyOkimPage({searchParams}:{searchParams:Promise<{r
       return { ledgerRows, issued: await readIssuedTiomanLots(tx, ledgerRows) }
     }),
     db.select({ value: settings.value }).from(settings).where(eq(settings.key, 'points_rules')),
+    listTiomanDocuments(transactionDb, {userId}),
   ])
 
   const { bookings: bookingRows, payments: paymentRows, summaries } = book
@@ -77,6 +79,7 @@ export default async function MyOkimPage({searchParams}:{searchParams:Promise<{r
   )
 
   const data = {
+    documents,
     customer: { id: customer.id, name: customer.name, email: customer.email, phone: customer.phone, diverProfile: customer.diverProfile },
     totalPoints,
     availablePoints,

@@ -87,6 +87,7 @@ export default function TiomanPaymentForm({
     e.preventDefault()
     if (pending || !valid) return
     const form = new FormData(e.currentTarget)
+    form.set('documentLocale', locale)
     form.set('activityId', activity.id)
     form.set('expectedVersion', String(activity.version))
     form.set('allocations', JSON.stringify(allocations))

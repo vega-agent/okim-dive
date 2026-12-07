@@ -35,6 +35,7 @@ for (const locale of ['en', 'zh']) {
             [id + tag, id, 'Student ' + tag],
           )
         }
+        await pool.query('update tioman_participants set email=$1 where id=$2', [sponsor.email, id + 'B'])
         await page.setViewportSize({ width, height: 844 })
         await page.goto('/portal')
         if (locale === 'zh') await page.locator('[data-lang-toggle]').click()
@@ -233,6 +234,38 @@ for (const locale of ['en', 'zh']) {
         await expect(sponsorPage.getByRole('article')).toContainText('MYR 1700.00')
         const raw = await sponsorResponse!.text()
         for (const secret of ['Party A', 'Party B', id, sponsor.email]) expect(raw).not.toContain(secret)
+        const docTitle = t('Tioman documents', '刁曼岛单据')
+        await page.getByRole('tab', {name: t('Money','财务'), exact: false}).click()
+        const docs = page.locator('#tioman-documents')
+        await docs.locator('summary').click()
+        await expect(docs.getByRole('link')).toHaveCount(10)
+        await expect(docs).toContainText(t('Email suppressed','邮件发送已关闭'))
+        const invoiceLink = docs.getByRole('link').filter({hasText: 'Student C'}).filter({hasText: t('Completion invoice','活动发票')})
+        const guestInvoice = await invoiceLink.getAttribute('href')
+        expect((await sponsorPage.goto(guestInvoice!))!.status()).toBe(404)
+        await invoiceLink.click()
+        const invoiceDoc = page.getByRole('article')
+        await expect(invoiceDoc).toContainText(t('Return visit charges','返访费用'))
+        await expect(invoiceDoc).toContainText('MYR 1500.00')
+        expect(await invoiceDoc.innerText()).not.toMatch(/Student [AB]|Sponsor/)
+        if (locale === 'en') expect(await invoiceDoc.innerText()).not.toMatch(/[㐀-鿿]/)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+        await page.screenshot({path:info.outputPath('individual-invoice.png')})
+        await sponsorPage.goto('/myokim')
+        if (locale === 'zh') await sponsorPage.locator('[data-lang-toggle]').click()
+        const owned = sponsorPage.locator('#my-tioman-documents')
+        await owned.getByText(docTitle, {exact:false}).first().click()
+        await expect(owned.getByRole('link')).toHaveCount(8)
+        if (locale === 'en') expect(await owned.innerText()).not.toMatch(/[㐀-鿿]/)
+        await owned.getByRole('link').filter({hasText: t('Completion invoice','活动发票')}).click()
+        await expect(sponsorPage.getByRole('article')).toContainText('Student B')
+        await sponsorPage.goBack()
+        if (!(await owned.evaluate(el => (el as HTMLDetailsElement).open))) await owned.locator('summary').click()
+        await owned.getByRole('link').filter({hasText: t('Refund receipt','退款收据')}).click()
+        await expect(sponsorPage.getByRole('article')).toContainText('MYR 300.00')
+        await expect(sponsorPage.getByRole('article')).toContainText('Sponsor')
+        expect(await sponsorPage.getByRole('article').innerText()).not.toContain('Student B')
+        expect(await sponsorPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
         const { auditTiomanCash } = await import('../support/tioman-financial-audit.cjs')
         const participants = await pool.query(
           `select d.id, right(d.name,1) as diver, d.attendance_state as outcome,
@@ -303,6 +336,7 @@ for (const locale of ['en', 'zh']) {
         const conn = await pool.connect()
         try {
           await conn.query('begin')
+          await conn.query('delete from tioman_document_mail where activity_id=$1', [id])
           const financial = [
             ['tioman_outcomes', 'activity_id=$1'],
             ['tioman_decisions', 'participant_id in (select id from tioman_participants where activity_id=$1)'],

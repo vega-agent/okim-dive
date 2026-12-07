@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { transactionDb } from '@/db'
 import {
@@ -8,6 +8,9 @@ import {
   tiomanParticipants as participants,
   tiomanOutcomes as outcomes,
 } from '@/db/schema'
+import { documentNumber, verifiedDocumentOwner } from './tioman-documents'
+import { queueTiomanDocument, deliverTiomanDocument } from './tioman-document-mail'
+import { kindLabels } from './tioman-options'
 import { ensureTiomanEntitlement, reconcilePreviousDiverEmail } from './tioman-rewards'
 import { requireInstructor } from './portal-actions'
 import { IRIS_INSTRUCTOR_ID, lockInstructorCalendar, type CalendarTransaction } from './instructor-availability'
@@ -82,7 +85,7 @@ export async function commitTiomanOutcome(form: FormData) {
     const reportConfirmed = form.get('reportConfirmed') === 'on'
     const visitDelivered = form.get('visitDelivered') === 'on'
     const fields = Array.from(form.entries())
-      .filter(([k]) => !k.startsWith('$ACTION_'))
+      .filter(([k]) => !k.startsWith('$ACTION_') && k !== 'documentLocale')
       .sort(([a], [b]) => a.localeCompare(b))
     const fingerprint = createHash('sha256')
       .update(JSON.stringify([actorId, fields]))
@@ -103,7 +106,10 @@ export async function commitTiomanOutcome(form: FormData) {
       if (!activity) reject('activityId')
       if (expectedVersion !== activity.version) return { status: 'stale' as const }
       const [student] = await tx
-        .select({ id: participants.id, partyId: participants.partyId, email: participants.email, ...tiomanAccountColumns })
+        .select({
+          id: participants.id, name: participants.name, priceMinor: participants.priceMinor,
+          partyId: participants.partyId, email: participants.email, ...tiomanAccountColumns,
+        })
         .from(participants)
         .where(and(eq(participants.id, participantId), eq(participants.activityId, activityId)))
         .for('update')
@@ -150,10 +156,31 @@ export async function commitTiomanOutcome(form: FormData) {
       const outcomeId = randomUUID(),
         version = activity.version + 1,
         recordedAt = new Date()
+      const email = participantEmail || student.email
+      let documentUserId: string | null = null
+      let documentSnapshot = null
+      if (action === 'complete') {
+        const [en, zh] = kindLabels[activity.kind]
+        const lines = [{ en, zh, amountMinor: student.priceMinor }]
+        if (student.visitChargesMinor) {
+          lines.push({ en: 'Return visit charges', zh: '返访费用', amountMinor: student.visitChargesMinor })
+        }
+        const adjustment = student.feeMinor - student.priceMinor - student.visitChargesMinor
+        if (adjustment) lines.push({ en: 'Agreed fee adjustment', zh: '约定费用调整', amountMinor: adjustment })
+        documentSnapshot = {
+          name: student.name, date: localCalendarDate(recordedAt, 'Asia/Kuala_Lumpur'), lines, totalMinor: student.feeMinor,
+        }
+        if (email) {
+          const [shared] = await tx.select({id: participants.id}).from(participants)
+            .where(and(eq(participants.activityId, activityId), ne(participants.id, participantId),
+              sql`lower(btrim(${participants.email})) = ${email.trim().toLowerCase()}`)).limit(1)
+          if (!shared) documentUserId = await verifiedDocumentOwner(tx, email)
+        }
+      }
       await tx
         .insert(outcomes)
         .values({
-          id: outcomeId,
+          id: outcomeId, documentSnapshot, documentUserId,
           activityId,
           participantId,
           actorId,
@@ -166,6 +193,13 @@ export async function commitTiomanOutcome(form: FormData) {
           visitDelivered,
           recordedAt,
         })
+      if (documentSnapshot && !documentUserId) {
+        const id = 'tioman-invoice-' + outcomeId
+        await queueTiomanDocument(tx, {
+          id, activityId, kind: 'invoice', number: documentNumber('invoice', id),
+          facts: documentSnapshot, contact: email, locale: form.get('documentLocale'),
+        })
+      }
       if (participantEmail && participantEmail !== student.email) {
         await tx.update(participants).set({email:participantEmail}).where(eq(participants.id,participantId))
         await tx.insert(auditLog).values({
@@ -182,6 +216,7 @@ export async function commitTiomanOutcome(form: FormData) {
       return { status: 'saved' as const, outcomeId, version, completedAt: completedAt?.toISOString() ?? null }
     })
     if (result.status === 'saved') {
+      if (result.completedAt) await deliverTiomanDocument('tioman-invoice-' + result.outcomeId)
       revalidatePath('/portal')
       revalidatePath('/myokim')
     }

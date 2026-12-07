@@ -10,6 +10,8 @@ import Link from 'next/link'
 // the global toggle persists the choice through setCustomerLocale (emails).
 import AccountHeading from './account-heading'
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import TiomanDocumentList from './tioman-document-list'
+import type { listTiomanDocuments } from '@/lib/tioman-documents'
 import { kindLabels } from '@/lib/tioman-options'
 import type { TiomanKind } from '@/db/schema'
 import { useLocale, pick, type Locale } from '@/lib/use-locale'
@@ -38,6 +40,7 @@ type Booking = {
 }
 type LedgerEntry = { tiomanKind: TiomanKind | null; id: string; type: string; points: number; rmAmount: string | null; rateSnapshot: string | null; bookingId: string | null; expiresAt: string | null; createdAt: string }
 type Data = {
+  documents: Awaited<ReturnType<typeof listTiomanDocuments>>
   customer: { id: string; name: string; email: string; phone: string | null; diverProfile: Record<string, unknown> | null }
   totalPoints: number
   availablePoints: number
@@ -236,6 +239,10 @@ export default function MyOkimView({ data, missingTrip }: { data: Data; missingT
       {data.customer.name && <p className="my-meta">{data.customer.name}</p>}
       <p className="my-lede">{t('Your bookings and Okim Points in one place. Bookings and points are read-only — contact Iris to make changes; profile details are self-declared.', '你的预订与 Okim 积分尽在于此。预订与积分只读——如需更改请联系 Iris；个人资料为自行申报。')}</p>
     </header>
+    {data.documents.length > 0 && <details className="portal-card" id="my-tioman-documents">
+      <summary>{t('Tioman documents', '刁曼岛单据')} ({data.documents.length})</summary>
+      <TiomanDocumentList documents={data.documents} />
+    </details>}
     <div className="my-tabs" role="tablist" aria-label={t('My Okim sections', '我的 Okim 栏目')}>
       {tabs.map(([id, en, zh, count, icon], i) => <button
         key={id} type="button" role="tab" id={`my-tab-${id}`} className="my-tab"

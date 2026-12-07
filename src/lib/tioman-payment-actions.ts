@@ -1,7 +1,7 @@
 'use server'
 
 import { createHash, randomUUID } from 'node:crypto'
-import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { transactionDb } from '@/db'
 import {
@@ -12,7 +12,6 @@ import {
   tiomanAllocations,
   tiomanReceipts,
   tiomanVisits,
-  users,
 } from '@/db/schema'
 import { requireInstructor } from './portal-actions'
 import { checkTiomanReceiptAvailability } from './tioman-bookings'
@@ -21,6 +20,9 @@ import { localCalendarDate } from './payment-schedule'
 import { commitTiomanOutcome } from './tioman-completion'
 import { commitTiomanCancellation } from './tioman-cancellation-action'
 import { applyTiomanRosterPrice } from './tioman-roster-price'
+import { documentNumber, verifiedDocumentOwner } from './tioman-documents'
+import { paymentFacts } from './tioman-document-format'
+import { queueTiomanDocument, deliverTiomanDocument } from './tioman-document-mail'
 import { postTiomanRefund } from './tioman-refunds'
 import { InvalidTiomanCash, parseTiomanCash, tiomanAccountColumns } from './tioman-finance'
 
@@ -235,13 +237,7 @@ export async function recordTiomanPayment(form: FormData): Promise<TiomanPayment
       const receiptId = 'tioman-' + randomUUID()
       const version = activity.version + 1
       // For phone-only payers or ambiguous addresses, Iris provides the receipt.
-      const owners = payerEmail
-        ? await tx
-            .select({ id: users.id })
-            .from(users)
-            .where(and(isNotNull(users.emailVerified), sql`lower(${users.email}) = lower(${payerEmail})`))
-            .limit(2)
-        : []
+      const payerUserId = await verifiedDocumentOwner(tx, payerEmail)
       await tx.insert(tiomanTransfers).values({
         id: transactionId,
         activityId,
@@ -251,7 +247,7 @@ export async function recordTiomanPayment(form: FormData): Promise<TiomanPayment
         payerName,
         payerEmail,
         payerPhone,
-        payerUserId: owners.length === 1 ? owners[0].id : null,
+        payerUserId,
         bankDate,
         reference,
         totalMinor,
@@ -287,10 +283,19 @@ export async function recordTiomanPayment(form: FormData): Promise<TiomanPayment
           lines,
         },
       })
+      if (!payerUserId) {
+        await queueTiomanDocument(tx, {
+          id: receiptId, activityId, kind: 'payment', number: documentNumber('payment', receiptId),
+          contact: payerEmail ?? payerPhone, locale: form.get('documentLocale'),
+          facts: paymentFacts({ payerName, bankDate, reference, totalMinor, lines }),
+        })
+      }
       await tx.update(tiomanActivities).set({ version }).where(eq(tiomanActivities.id, activityId))
       return { status: 'saved' as const, transactionId, receiptId, version }
     })
+    await deliverTiomanDocument(result.receiptId)
     revalidatePath('/portal')
+    revalidatePath('/myokim')
     return result
   } catch (e) {
     if (e instanceof InvalidTiomanCash) return { status: 'invalid', field: e.field }
@@ -305,6 +310,7 @@ export async function recordTiomanRefund(form: FormData) {
   try {
     const result = await transactionDb.transaction((tx) => postTiomanRefund(tx, form, actorId))
     if (result.status === 'saved') {
+      await deliverTiomanDocument('tioman-refund-' + result.refundId)
       revalidatePath('/portal')
       revalidatePath('/myokim')
     }
@@ -322,4 +328,10 @@ export async function recordTiomanCancellation(form: FormData) {
 
 export async function recordTiomanOutcome(form:FormData) {
   return commitTiomanOutcome(form)
+}
+
+export async function retryTiomanDocument(form: FormData) {
+  await requireInstructor()
+  await deliverTiomanDocument(String(form.get('documentId')), true)
+  revalidatePath('/portal')
 }

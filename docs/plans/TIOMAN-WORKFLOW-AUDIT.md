@@ -18,6 +18,12 @@ The coding sequence is [1. Booking and availability](../superpowers/plans/2026-1
 | 8. Award or claim | Use a matching verified Okim account or verify the recorded address by one calendar month after individual completion. | Credit a fully paid, completed diver once. Show Iris the claim-by date when an account is outstanding. Someone who completes later has their own deadline. Delegation and the identity of the payer do not change the award. |
 | 9. Book overseas | Use the same My Okim account when reserving a later scheduled overseas trip. | In the current overseas flow, Iris applies eligible points before recording the first payment. The discount reduces the final instalment. The exact course awards and future redemption policy belong to the later rewards discussion. |
 
+## Receipts and individual invoices
+
+Issue one receipt per payment to the payer, including when one transfer covers several divers. Use the payer’s verified My Okim account for the receipt. If the payer has no matching verified account, email the receipt to Iris for forwarding.
+
+Issue one invoice per diver when Iris records that diver’s completion. The invoice shows only that diver’s charges. Use the diver’s verified My Okim account for the invoice. If the diver has no matching verified account, email the individual invoice to Iris for forwarding. Iris retains portal access to the documents.
+
 ## Money and rewards
 
 | Rule | Course | Fun dive |

@@ -90,6 +90,7 @@ export default function TiomanAdjustments({
     e.preventDefault()
     if (pending) return
     const form = new FormData(e.currentTarget)
+    if (mode === 'refund') form.set('documentLocale', locale)
     form.set('activityId', activity.id)
     form.set('participantId', diver.id)
     form.set('expectedVersion', String(activity.version))

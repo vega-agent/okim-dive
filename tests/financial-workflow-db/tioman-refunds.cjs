@@ -92,6 +92,8 @@ test('two payers fund one diver: partial refunds reconcile by source and seriali
     const submit = (overrides = {}) => refund(form({ ...first, ...overrides }))
     role = 'customer'
     await assert.rejects(submit(), /Forbidden/)
+    const {retryTiomanDocument} = require('../../src/lib/tioman-payment-actions.ts')
+    await assert.rejects(retryTiomanDocument(form({documentId: 'unrelated'})), /Forbidden/)
     role = 'instructor'
     assert.equal((await submit()).status, 'invalid', 'No entitlement before a revised charge')
     const { recordTiomanCancellation } = require('../../src/lib/tioman-payment-actions.ts')
@@ -167,6 +169,11 @@ test('two payers fund one diver: partial refunds reconcile by source and seriali
       amount: '80',
     })
     assert.equal(last.status, 'saved')
+    const issued = await pool.query(`SELECT document_snapshot->>'name' AS payer, amount_minor AS amount
+      FROM tioman_refunds WHERE actor_id=$1 ORDER BY version`, [actor])
+    assert.deepEqual(issued.rows, [
+      {payer:'Sponsor 0', amount:4000}, {payer:'Sponsor 0', amount:2000}, {payer:'Sponsor 1', amount:8000},
+    ])
     assert.deepEqual(await balances(), [20000, 14000, 6000, 0])
     const evidence = await auditTiomanCash(pool, activityId, new Map([[participantId, 'A']]))
     assert.deepEqual(
@@ -189,6 +196,7 @@ test('two payers fund one diver: partial refunds reconcile by source and seriali
         'tioman_transfers',
       ])
         await client.query('ALTER TABLE ' + table + ' DISABLE TRIGGER tioman_cash_immutable')
+      await client.query('DELETE FROM tioman_document_mail WHERE activity_id=$1', [activityId])
       await client.query('DELETE FROM tioman_decisions WHERE actor_id=$1', [actor])
       await client.query('DELETE FROM tioman_refunds WHERE actor_id=$1', [actor])
       await client.query(

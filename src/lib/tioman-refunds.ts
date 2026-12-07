@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { and, eq, sql } from 'drizzle-orm'
-import { auditLog, tiomanActivities, tiomanAllocations, tiomanParticipants, tiomanRefunds, tiomanTransfers } from '@/db/schema'
+import { auditLog, tiomanActivities, tiomanAllocations, tiomanReceipts, tiomanParticipants, tiomanRefunds, tiomanTransfers } from '@/db/schema'
 import { lockInstructorCalendar, type CalendarTransaction } from './instructor-availability'
+import { documentNumber, verifiedDocumentOwner } from './tioman-documents'
+import { queueTiomanDocument } from './tioman-document-mail'
 import { correctTiomanSpendAward } from './tioman-rewards'
 import { localCalendarDate, parseMoneyMinor } from './payment-schedule'
 import { validDay } from './tioman-bookings'
@@ -66,15 +68,20 @@ export async function postTiomanRefund(
   if (!activity) return { status: 'invalid', field: 'activityId' }
   if (activity.version !== expectedVersion) return { status: 'stale' }
   const [diver] = await tx
-    .select({ id: tiomanParticipants.id })
+    .select({ name: tiomanParticipants.name })
     .from(tiomanParticipants)
     .where(and(eq(tiomanParticipants.id, participantId), eq(tiomanParticipants.activityId, activityId)))
     .for('update')
   if (!diver) return { status: 'invalid', field: 'participantId' }
   const [source] = await tx
-    .select({ amountMinor: tiomanAllocations.amountMinor, bankDate: tiomanTransfers.bankDate })
+    .select({
+      amountMinor: tiomanAllocations.amountMinor, bankDate: tiomanTransfers.bankDate,
+      payerName: tiomanTransfers.payerName, payerEmail: tiomanTransfers.payerEmail,
+      payerPhone: tiomanTransfers.payerPhone, payerUserId: tiomanTransfers.payerUserId, receiptId: tiomanReceipts.id,
+    })
     .from(tiomanAllocations)
     .innerJoin(tiomanTransfers, eq(tiomanTransfers.id, tiomanAllocations.transferId))
+    .innerJoin(tiomanReceipts, eq(tiomanReceipts.transferId, tiomanTransfers.id))
     .where(
       and(
         eq(tiomanAllocations.id, allocationId),
@@ -99,8 +106,14 @@ export async function postTiomanRefund(
     return { status: 'invalid', field: 'amount' }
   const refundId = randomUUID()
   const version = activity.version + 1
+  const documentId = 'tioman-refund-' + refundId
+  const documentUserId = source.payerUserId ?? await verifiedDocumentOwner(tx, source.payerEmail)
+  const documentSnapshot = {
+    name: source.payerName, date: bankDate, reference: documentNumber('payment', source.receiptId),
+    lines: [{ en: diver.name, zh: diver.name, amountMinor }], totalMinor: amountMinor,
+  }
   await tx.insert(tiomanRefunds).values({
-    id: refundId,
+    id: refundId, documentSnapshot, documentUserId,
     allocationId,
     amountMinor,
     bankDate,
@@ -110,6 +123,12 @@ export async function postTiomanRefund(
     fingerprint,
     version,
   })
+  if (!documentUserId) {
+    await queueTiomanDocument(tx, {
+      id: documentId, activityId, kind: 'refund', number: documentNumber('refund', documentId),
+      facts: documentSnapshot, contact: source.payerEmail ?? source.payerPhone, locale: form.get('documentLocale'),
+    })
+  }
   if (intent.completedCorrection && amountMinor > account.refundDueMinor) {
     const revisedFeeMinor = account.feeMinor - (amountMinor - account.refundDueMinor)
     await tx.update(tiomanParticipants).set({ revisedValueMinor: revisedFeeMinor })
