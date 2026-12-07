@@ -722,4 +722,4 @@ Owner mandate 2026-11-21: **every redesign, layout, or bilingual change must ref
 | 2026-11-22 | 1.28 | §13 Launch card removed; lifecycle = right-aligned 44px square icon buttons with tooltips in the sticky editor nav (Save always reachable); blockers mark individual fields (amber outline + dot + tooltip); Cancel trip moved to Trips-list card dialog (MVP-SPEC #44, supersedes v1.27) | QwenWork (owner: Jeff) |
 | 2026-11-23 | 1.34 | §13 staged payment schedules, narrow-card labels and financial dialogs. See the [implementation log](../plans/MULTI-DEPOSIT-EXECUTION-LOG.md) for verification and owner visual acceptance status. |
 
-**Status:** v1.34 reflects the owner-authorized workflow on `QwenWork-refactor` through MVP-SPEC #50.
+The v1.34 changelog entry records the staged-payment update. See §13 for the app surfaces, including Iris’s Divers tab.

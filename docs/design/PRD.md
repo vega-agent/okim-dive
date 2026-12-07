@@ -260,14 +260,14 @@ Scope, flows, rules, and schema are defined in `docs/design/MVP-SPEC.md` (approv
 
 ## 7. Technical Requirements
 
-### 7.1 Tech Stack (updated 2026-11-18 — see MVP-SPEC §2)
-- **Framework:** Next.js 14 (App Router) + TypeScript — full migration from static HTML (owner decision, option A)
-- **Styling:** existing `styles.css` / `redesign.css` preserved verbatim; no Tailwind rewrite
+### 7.1 Tech Stack
+- **Framework:** Next.js 16 (App Router) + TypeScript — full migration from static HTML (owner decision, option A)
+- **Styling:** shared styles in `styles/` and component-level CSS modules
 - **Database:** Neon Postgres (free tier) + Drizzle ORM — single source of truth
 - **Auth:** Auth.js email magic links (no passwords), role-gated instructor portal
 - **Email:** Resend free tier + purchased email-only domain (~SGD 15/yr); site stays on free subdomain
 - **Storage:** no in-app uploads in v1 — payment evidence via WhatsApp, Iris records verification in the portal (MVP-SPEC decision #20); Cloudflare R2 deferred
-- **Hosting:** Vercel free tier, `okimdive.vercel.app`, Next server runtime (`output: 'export'` removed)
+- **Hosting:** Vercel with the Next.js server runtime. See [current environments](../STATUS.md#current-release-and-next-steps) for pilot and public release status.
 - **Responsive:** Mobile-first CSS preserved
 - **Performance:** Target < 3s load time on 3G for public pages
 - **Portability:** standard Postgres/S3/email APIs; host swap must remain a config change

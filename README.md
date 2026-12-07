@@ -22,9 +22,9 @@ Bilingual dive website and booking application for Iris’s Okim Dive business. 
 | `tests/` | Playwright public-page and database-mutating scenarios |
 | `scripts/` | Seed, maintenance and historical static verification tools |
 | `legacy-static/`, `data/trips/` | Historical site and trip seed material, not the live application |
-| `docs/plans/` | Pending designs; approval status is stated in each document |
+| `docs/plans/` | Feature designs, implementation plans and dated verification records. See [current status](docs/STATUS.md) for remaining work. |
 
-Public routes include `/`, `/about`, `/courses`, `/trips`, `/trips/[slug]`, `/gallery`, `/contact`, and policy pages. `/book` redirects to the trip list. At `/book/[tripSlug]`, a diver can reserve a scheduled overseas departure as a guest or sign in as a member. Eligible guests later verify their booking email in `/myokim` to claim points. `/portal` and its trip/policy editors require instructor access. Invoice and receipt routes require authorization.
+Public routes include `/`, `/about`, `/courses`, `/trips`, `/trips/[slug]`, `/gallery`, `/contact`, and policy pages. `/book` redirects to the trip list. At `/book/[tripSlug]`, a diver can reserve a scheduled overseas departure as a guest or sign in as a member. Eligible guests later verify their booking email in `/myokim` to claim points. `/portal` and its trip/policy editors require instructor access. Iris manages registration invitations under **Portal → Divers**. Invited divers use the personal or capped link and verify their email before opening My Okim or returning to checkout. Invoice and receipt routes require authorization.
 
 ## Local development
 
@@ -37,13 +37,13 @@ AUTH_URL=http://localhost:3100 OKIM_DISABLE_EMAILS=1 npm run dev -- -p 3100
 
 Port 3100 is the shared owner-review preview. Check for an existing server before starting or rebuilding it. `AUTH_URL` and the browser hostname must agree. The suppression flag works only with a localhost/127.0.0.1 `AUTH_URL`; it suppresses outgoing mail and hold sweeps, but does **not** make database writes safe or isolated.
 
-For a production preview, run `npm run build` followed by `npm run start -- -p 3100` with the same environment, only in a coordinated quiet window. An isolated build directory prevents `.next` collisions; it still shares the configured database unless explicitly configured otherwise.
+For a local production build, run `npm run build` followed by `npm run start -- -p 3100` with the same environment, only in a coordinated quiet window. An isolated build directory prevents `.next` collisions; it still shares the configured database unless explicitly configured otherwise.
 
 ## Overseas guest rehearsal
 
 Iris uses **Record payment** for the deposit and subsequent transfers. Each guest payment or refund queues a receipt to Iris for forwarding. After the trip ends and the balance is settled, **Mark completed** queues the invoice to Iris and, for an eligible guest, a targeted invitation to the booking email. Iris can inspect the messages and resend from **Portal → Trips → All bookings → Past → Guest emails**. The verification deadline is one calendar month from individual completion in Malaysia time, inclusive.
 
-Use the guarded disposable PostgreSQL 17 database `okim_tioman_rehearsal` on loopback port 55433. A fresh rehearsal starts with the [staged-payment baseline and Tioman booking and sales-mode migrations](docs/reports/TIOMAN-PLAN-1-LOCAL.md#reproducing-the-local-checks), followed by the [finance](src/db/migrations/20261203_tioman_finance.sql), [rewards](src/db/migrations/20261203_tioman_rewards.sql) and [overseas guest](src/db/migrations/20261206_overseas_guests.sql) migrations, in that order. Apply each once to the disposable target.
+Use the guarded disposable PostgreSQL 17 database `okim_tioman_rehearsal` on loopback port 55433. A fresh rehearsal starts with the [staged-payment baseline and Tioman booking and sales-mode migrations](docs/reports/TIOMAN-PLAN-1-LOCAL.md#reproducing-the-local-checks), followed by the [finance](src/db/migrations/20261203_tioman_finance.sql), [rewards](src/db/migrations/20261203_tioman_rewards.sql) and [overseas guest](src/db/migrations/20261206_overseas_guests.sql) migrations, in that order. Then apply the [registration migration](src/db/migrations/20261207_registration_invitations.sql) for the current application schema. Apply each migration once to the disposable target.
 
 From the repository root, run these checks sequentially with the local database running. The rehearsal supplies a synthetic forwarding mailbox and activation setting. The browser harness uses an isolated build, selects an ephemeral port and suppresses outgoing email. It leaves port 3100 available for Iris.
 

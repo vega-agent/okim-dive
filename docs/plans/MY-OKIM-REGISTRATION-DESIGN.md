@@ -1,6 +1,6 @@
 # My Okim registration invitations
 
-Workflow agreed with Jeff on 7 December 2026. This design extends [MVP-SPEC decision 51](../design/MVP-SPEC.md). The fixed seven-day lifetime supersedes the earlier choice of expiry at issuance. The design describes future behavior. [Implementation plan](MY-OKIM-REGISTRATION-IMPLEMENTATION-PLAN.md)
+Workflow agreed with Jeff on 7 December 2026. This design extends [MVP-SPEC decision 51](../design/MVP-SPEC.md). The fixed seven-day lifetime supersedes the earlier choice of expiry at issuance. For release status and the pending pilot check, see [project status](../STATUS.md#current-release-and-next-steps). [Implementation plan](MY-OKIM-REGISTRATION-IMPLEMENTATION-PLAN.md)
 
 ## Iris invites Mei on WhatsApp
 

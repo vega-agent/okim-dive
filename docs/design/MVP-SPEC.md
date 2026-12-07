@@ -4,7 +4,7 @@
 **Date:** 2026-11-20
 **Overseas booking documentation reconciled:** 2026-12-06, through decision #55. See [current status](../STATUS.md) for implementation and release scope.
 **Owner:** Jeff (product owner) · Iris (instructor / business owner)
-**Status:** Approved for build — source of truth for the QwenWork-refactor branch
+**Status:** Approved product requirements. The active branch is `main`.
 **Extends:** `docs/design/PRD.md` (v0.3). Where this spec and the PRD differ, this spec wins for portal/booking scope.
 **Repo rules still apply:** `AGENTS.md`, `CLAUDE.md`, `OKIM-DIVE-VIBE.md`, `CONTENT-REVIEW-CHECKLIST.md`, `BRAND-GUIDE.md`, `DESIGN-SYSTEM.md`.
 
@@ -34,7 +34,7 @@ Okim Dive is Iris's freelance dive business (Tioman, Malaysia): dive courses and
 
 | Layer | Choice | Notes |
 |---|---|---|
-| Framework | Next.js 14 (App Router) + TypeScript | `app/` directory; server components read the DB directly |
+| Framework | Next.js 16 (App Router) + TypeScript | `app/` directory; server components read the DB directly |
 | Styling | Existing `styles/styles.css` + `redesign.css` preserved verbatim | No Tailwind rewrite; Tailwind/unused deps removed after parity |
 | i18n | Port `site-i18n.js` dictionary approach to a React locale context | EN + 简体中文, same keys/structure where possible |
 | Motion | Port `site-motion.js` to a client component | `prefers-reduced-motion` fallback preserved |
@@ -42,7 +42,7 @@ Okim Dive is Iris's freelance dive business (Tioman, Malaysia): dive courses and
 | Auth | Auth.js (NextAuth) email magic links | No passwords; short expiry; rate-limited; role-gated |
 | Email | Resend free tier (3,000/mo, 100/day) + purchased email-only domain (~SGD 15/yr) | Domain used for sending only; site stays on free Vercel subdomain |
 | File storage | Deferred — no uploads in v1 (decision #20) | Payment evidence travels via WhatsApp; Iris records verification in the portal. Cloudflare R2 remains the portable option if in-app uploads return later |
-| Hosting | Vercel free tier, `okimdive.vercel.app` | Next server runtime (not static export) |
+| Hosting | Vercel, with [current deployment details](../STATUS.md#current-release-and-next-steps) | Next server runtime (not static export) |
 | Documents | Authorized print-ready invoice/receipt views exist; dedicated PDF rendering remains release work | Generated from DB records; no stored PDF archive |
 
 **Migration configuration status (source review 2026-11-23):**
@@ -223,7 +223,7 @@ Key tables and fields (full DDL written during build; IDs human-readable where d
 
 ## 13. Migration plan (static → Next.js, design preserved)
 
-Work happens on branch **`QwenWork-refactor`** (created 2026-11-18). No pushes to `origin` without owner confirmation (remote is `vega-agent/okim-dive`; confirm Jeff's push access).
+The original implementation used `QwenWork-refactor`. Its history is now on `main` in `vega-agent/okim-dive`. The phases below record the original plan.
 
 **Phase M1 — Scaffold:** Next 14 App Router + TS in repo root; move static assets/styles into Next-served locations; remove `output: 'export'`; wire Neon + Drizzle + Auth.js + Resend via env vars (never committed).
 
@@ -441,7 +441,7 @@ Read-only statements elsewhere in this specification retain their original meani
 
 ### Portal redesign decisions (2026-11-22, portal chat)
 
-Historical first redesign: tab grouping below was superseded by #35; current tabs are Actions / Trips / Money / Settings.
+Historical first redesign: tab grouping below was superseded by #35; the current tab inventory, including Iris’s Divers tab, is in [project status](../STATUS.md#implemented-in-the-repository).
 
 - **Diagnosis (owner: "way too long to scroll… long alphanumeric text… pages stacked without grouping"):** the portal rendered every DB row in one 9-section stack — 299 booking articles, all leaked test fixtures (`DE-<uuid>` customers from the diver-equipment spec's retained-fixtures policy), UUID-labelled dropdowns, raw declaration keys, 34 fixture trips.
 - **Decision 1 — purge + seed (owner-approved, EXECUTED 2026-11-22):** `scripts/portal-demo-reset.ts` purged 69 fixture customers / 297 bookings / 34 fixture trips / 1 fixture inquiry / expired tokens (atomic, FK-ordered, idempotent; never touches CUS-001, BKG-DEMO-01/02, RCT-DEMO-01/02, real trips/policies/settings), then seeded 4 clearly-labelled sample divers on TRP-004: Aiman Rahman + Mei Ling Tan (pending RM360 deposit claims — the verify-on-camera queue), Rajesh Kumar (awaiting deposit), Sarah Lim (verified deposit RCT-DEMO-06; legacy demo contains 360 pending points, incompatible with decision #29 and requiring later authorized fixture/code correction; no points should be awarded before completion). Post-reset: 6 bookings, 5 customers, 5 trips, 2 pending claims. **Owner constraint: Neon free tier — tests must leave zero residue** (portal-tabs spec cleans up in finally; verified 0 PT- rows after run).
