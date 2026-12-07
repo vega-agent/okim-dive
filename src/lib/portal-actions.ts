@@ -62,7 +62,7 @@ export async function completeBooking(form: FormData) {
     const expiryMonths = pointsValidityMonths(rules?.value?.expiryMonths)
     const expiry = awardExpiry(now, expiryMonths)
     const award = { points, rmAmount: (allocations.reduce((sum, a) => sum + Math.round(Number(a.rmAmount) * 100), 0) / 100).toFixed(2),
-      expiresAt: expiry, ruleSnapshot: { awardVersion: 'completion-v1', earnRmPerPoint, expiryMonths, rounding: 'floor_per_payment', restoration: 'none', allocations } }
+      expiresAt: expiry, ruleSnapshot: { awardVersion: 'completion-v1', earnRmPerPoint, expiryMonths, rounding: 'floor_per_payment', allocations } }
     await tx.update(bookings).set({ status: 'completed', completedAt: now, paymentRevision: booking.paymentRevision + 1 }).where(eq(bookings.id, id))
     let credited = points
     let claimPoints = 0
@@ -128,7 +128,7 @@ export async function redeemPoints(form: FormData) {
     if (existingPayments.length) throw new Error('Apply points before payment')
     const [configured] = await tx.select().from(settings).where(eq(settings.key, 'points_rules'))
     const conversion = readRedemptionRate(configured?.value)
-    const rules = { capPct: 20, ...configured?.value, ...conversion }
+    const rules = { capPct: 20, ...configured?.value, ...conversion, restoration: 'operator_cancelled_or_postponement_declined' }
     const rate = Number(trip.rmRate)
     const cap = Math.min(20, Number(rules.capPct))
     const facts=await readLockedPaymentFacts(tx,[booking])
@@ -155,7 +155,7 @@ export async function redeemPoints(form: FormData) {
       const previouslyUsed = requested - remaining
       const rmMinor = redemptionDiscountMinor(previouslyUsed + used, conversion, '1') -
         redemptionDiscountMinor(previouslyUsed, conversion, '1')
-      await tx.insert(pointsLedger).values({ id: randomUUID(), customerId: booking.customerId, bookingId: id, sourceLotId: lot.id, type: 'redeemed', createdAt: now, points: -used, operationKey: remaining === requested ? operationKey : null, expiresAt: lot.expiresAt, ruleSnapshot: { ...rules, restoration: 'none' }, rateSnapshot: trip.rmRate, rmAmount: (rmMinor / 100).toFixed(2) })
+      await tx.insert(pointsLedger).values({ id: randomUUID(), customerId: booking.customerId, bookingId: id, sourceLotId: lot.id, type: 'redeemed', createdAt: now, points: -used, operationKey: remaining === requested ? operationKey : null, expiresAt: lot.expiresAt, ruleSnapshot: rules, rateSnapshot: trip.rmRate, rmAmount: (rmMinor / 100).toFixed(2) })
       remaining -= used
     }
     if (remaining) throw new Error('Insufficient completed unexpired points / 可用积分不足')

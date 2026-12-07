@@ -419,7 +419,7 @@ test('a multi-source refund rolls back at the parent audit, retries, and seriali
   assert.deepEqual((await receipt(split.paymentId)).receiptSnapshot, originalReceipt)
 })
 
-test('expired points cannot be spent and trip-wide refunds do not restore redeemed points', async () => {
+test('expired points cannot be spent and trip cancellation restores redeemed points once, independently of the cash refund', async () => {
   const history = await seed('points-history')
   const active = await seed('points-current', history.customerId)
   const unpaid = await seed('operator-unpaid')
@@ -482,5 +482,9 @@ test('expired points cannot be spent and trip-wide refunds do not restore redeem
   assert.equal(refundPaymentRow.sourcePaymentId, payment.paymentId)
   assert.deepEqual(refundPaymentRow.receiptSnapshot.allocations.map(a => [a.position, a.amountMinor]), [[1, 20000]])
   const sortById = rows => rows.slice().sort((a, b) => a.id.localeCompare(b.id))
-  assert.deepEqual(sortById(await pointsFor(history.customerId)), sortById(points))
+  const afterRefund = await pointsFor(history.customerId)
+  assert.deepEqual(sortById(afterRefund.filter(e => e.type !== 'restored')), sortById(points))
+  const restorations = afterRefund.filter(e => e.type === 'restored')
+  assert.deepEqual(restorations.map(e => [e.bookingId, e.sourceLotId, e.points]), [[active.id, liveLot, 1000]])
+
 })

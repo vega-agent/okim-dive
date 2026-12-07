@@ -169,7 +169,45 @@ test('an issued course lot pays only the overseas final instalment, once and bef
     assert.equal(rows[0].ruleSnapshot.redeemPointsPerRm, 25)
     assert.ok(rows.every(row => row.createdAt.getTime() >= started && row.createdAt.getTime() <= Date.now()),
       'Redemption ledger timestamp must reflect the debit instant')
+    // Split this pre-rollout redemption across two allocations with different remaining lives.
+    const [first] = rows
+    const redeemedAt = new Date('2020-01-01T00:00:00Z')
+    await tx.update(schema.pointsLedger).set({
+      points: -500, createdAt: redeemedAt, expiresAt: new Date('2020-01-04T00:00:00Z'),
+    }).where(eq(schema.pointsLedger.id, first.id))
+    await tx.insert(schema.pointsLedger).values({
+      ...first, id: randomUUID(), operationKey: null, points: -300, createdAt: redeemedAt,
+      expiresAt: new Date('2020-01-09T00:00:00Z'),
+    })
+    const { cancelBooking } = require('../../src/lib/payment-actions.ts')
+    const cancellation = form({ bookingId: primary.id, cancellationKind: 'operator_cancelled', reason: 'Shop closed' })
+    for (let attempt = 0; attempt < 2; attempt++)
+      assert.equal((await cancelBooking(cancellation)).status, 'saved')
+    const [cancelled] = await tx.select().from(schema.bookings).where(eq(schema.bookings.id, primary.id))
+    const restored = await tx.select().from(schema.pointsLedger).where(eq(schema.pointsLedger.type, 'restored'))
+    assert.deepEqual(restored.map(row => [row.points, (+row.expiresAt - +cancelled.cancelledAt) / 86400000])
+      .sort((a,b) => a[0] - b[0]), [[300, 8], [500, 3]])
+    assert.deepEqual(await redeemPoints(request(second.id)), { status: 'saved' })
+    const { respondToPostponement } = require('../../src/lib/payment-actions.ts')
+    const changeId = randomUUID()
+    await tx.insert(schema.auditLog).values({ id: changeId, entity: 'trip', entityId: tripId,
+      action: 'trip_dates_changed', meta: { bookingIds: [second.id] } })
+    const decline = form({ bookingId: second.id, decision: 'decline', changeId, reason: 'Cannot make new dates' })
+    for (let attempt = 0; attempt < 2; attempt++)
+      assert.equal((await respondToPostponement(decline)).status, 'saved')
+    for (const kind of ['diver_withdrawal', 'nonpayment', 'no_show']) {
+      const next = await book()
+      const partial = request(next.id)
+      partial.set('points', '100')
+      partial.set('expectedDiscountMinor', '500')
+      assert.deepEqual(await redeemPoints(partial), { status: 'saved' })
+      assert.equal((await cancelBooking(form({
+        bookingId: next.id, cancellationKind: kind, reason: 'Fixture',
+      }))).status, 'saved')
+    }
+    assert.equal((await tx.select().from(schema.pointsLedger).where(eq(schema.pointsLedger.type, 'restored'))).length, 4)
+    const pending = await book()
     await tx.update(schema.trips).set({ salesMode: 'on_demand' }).where(eq(schema.trips.id, tripId))
-    await assert.rejects(redeemPoints(request(second.id)), /Redemption unavailable/)
+    await assert.rejects(redeemPoints(request(pending.id)), /Redemption unavailable/)
   })
 })

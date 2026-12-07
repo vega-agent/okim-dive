@@ -125,3 +125,15 @@ test('a later Tioman reversal uses any already-expired points before creating re
   expect(overdrawn.available).toBe(90)
   expect(overdrawn.total).toBe(90)
 })
+
+test('each restored allocation expires at its own cutoff and never credits the original lot twice', () => {
+  const expiry = new Date('2027-01-10T00:00:00Z')
+  const award = { id: 'award', type: 'earned', points: 100, bookingId: 'completed', sourceLotId: null, expiresAt: expiry }
+  const debit = { ...award, id: 'use', type: 'redeemed', points: -80, bookingId: 'cancelled', sourceLotId: award.id }
+  const restored = { ...debit, id: 'return', type: 'restored', points: 80, expiresAt: new Date('2027-02-10T00:00:00Z') }
+  const ledger = [award, debit, restored]
+  const completed = new Set(['completed'])
+  expect(spendablePoints(ledger, completed, new Date(+expiry - 1)).available).toBe(100)
+  expect(spendablePoints(ledger, completed, expiry).available).toBe(80)
+  expect(spendablePoints(ledger, completed, restored.expiresAt).available).toBe(0)
+})

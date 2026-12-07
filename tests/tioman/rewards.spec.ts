@@ -344,11 +344,25 @@ for (const locale of ['en', 'zh']) {
           [id + 'B'],
         )
         expect(times.rows[0]).toEqual({ completed_at, claim_deadline })
+        await iris.goto('/portal')
+        await iris.locator('#requests article').filter({ hasText: id })
+          .getByRole('button', button('Cancel booking', '取消预订')).click()
+        const cancel = iris.getByRole('dialog', button('Cancel booking', '取消预订'))
+        await cancel.locator('[name=cancellationKind]').selectOption('operator_cancelled')
+        await cancel.locator('[name=reason]').fill('Shop cancelled activity')
+        await cancel.getByRole('button', button('Cancel booking', '取消预订')).click()
+        await expect(cancel).toHaveCount(0)
+        await checkAvailable(a, 800)
+        const restored = a.locator('#my-panel-points tr').filter({ hasText: t('Restored', '已退回') })
+        await expect(restored).toContainText('+800')
+        await expect(restored).toContainText(t('Expires', '有效期至'))
+        await iris.locator('#portal-tab-money').click()
+        const ledger = iris.locator('#points')
+        if (!(await ledger.evaluate(e => (e as HTMLDetailsElement).open)))
+          await ledger.locator(':scope > summary').click()
+        await expect(ledger.locator('tr').filter({ hasText: t('restored', '已退回') })).toContainText('800')
+        await checkLayout(iris, '#points')
         expect(rewardsPageErrors).toEqual([])
-        if (locale === 'en' && width === 1280)
-          console.log(
-            '3 completed, 3 issued, 2400 points earned, 800 redeemed, 1600 available, sponsor 0; MYR 300 + 660.',
-          )
       } finally {
         const errors = []
         for (const cleanup of close.reverse()) {

@@ -7,7 +7,7 @@ On 7 December 2026, GitHub `main` and the release tag `iris-preview-20261207-562
 Jeff confirmed disconnecting the Vega integration. Jeff’s Vercel project has no Git connection. Pushing code to GitHub and deploying it to Preview are separate operations. Public Production last served the placeholder in the 6 December audit. Public release requires a separate decision.
 
 - **Iris and one test diver.** With viewer access for the diver and approval for a real verification email, Iris opens **Portal → Divers** and shares a personal invitation through WhatsApp. The diver verifies their own email and opens My Okim. Iris checks that the invitation shows one verified registration. This live check is pending.
-- **Engineering.** Before bookings use redeemed points, implement and verify the agreed restoration rule for cancellations by Okim or the dive shop, or agree how operations will honour it.
+- **Points restoration.** Implemented and verified locally. The release applies when a qualifying cancellation is first recorded, including on an existing booking with points already spent. Prior cancellations receive no backfill. Release target: Iris’s protected Preview.
 - **Before public bookings.** Confirm receipt and invoice delivery to Iris’s forwarding mailbox, resolve declaration and correction handling, and review refund commitments, privacy, liability, minors and reward activation with Iris. [Policy review checklist](plans/POLICY-IRIS-REVIEW.md#before-public-bookings).
 
 ## Vercel release audit, 6 December 2026
@@ -58,8 +58,10 @@ Local evidence on 6 December: four production-build Chromium guest journeys (EN 
 - Trip settings own names and location facts. Display lines derive from facts; manual display overrides are removed. Country and matched dive-site references supply location details. Chrome on-device translation is optional draft assistance, hidden when unsupported.
 - Trips define one required deposit and an optional second deposit with absolute dates. Booking reserves capacity and snapshots the schedule and rate. A single Record payment action allocates cash to the earliest unpaid stage and confirms the booking when deposit 1 is fully covered.
 - Editor launch actions accept draft/open/closed. Existing Tioman On request remains a public contact flow; general inquiries and full-trip interest registration remain.
-- Individual overseas completion fixes points from net verified cash. Eligible members receive credit immediately and eligible guests can verify their booking email to claim it. The current implementation has no points restoration. Approved decision #54 requires restoration when Okim or the dive shop cancels, preserving the time each award had left at redemption. Implementation is pending. Trip Messages are delivered on-platform.
+- Individual overseas completion fixes points from net verified cash. Eligible members receive credit immediately and eligible guests can verify their booking email to claim it. A newly recorded operator cancellation or declined postponement returns the exact points spent from each award, with its remaining validity counted from cancellation. Cash refunds are recorded separately. The existing ledger stores the new entries without a database migration. Trip Messages are delivered on-platform.
 - Database HTTP reads force `cache: 'no-store'`. Financial transactions use the separate transactional connection.
+
+Local restoration checks passed for individual and trip-wide cancellation, declined postponement, retries, mixed expiry dates, spending restored points and the three excluded cancellation reasons. The guarded trip-wide payment checks used the Tioman rehearsal schema on loopback. Four production-build browser journeys checked My Okim and Portal in English and Simplified Chinese at 390 and 1280 px.
 
 ## Tioman booking and instructor availability
 

@@ -97,6 +97,26 @@ export async function cancelLockedBooking(
   }
   if (!activeBookingStatuses.some((s) => s === booking.status) || booking.completedAt || booking.cancelledAt)
     return { status: 'error', messageKey: 'closed' }
+  const cancelledAt = new Date()
+  if (booking.customerId && (kind === 'operator_cancelled' || kind === 'postponement_declined')) {
+    const redemptions = await tx.select().from(pointsLedger).where(and(
+      eq(pointsLedger.bookingId, booking.id), eq(pointsLedger.customerId, booking.customerId),
+      eq(pointsLedger.type, 'redeemed'),
+    ))
+    if (redemptions.length) {
+      await tx.insert(pointsLedger).values(redemptions.map(debit => {
+        if (!debit.expiresAt || debit.expiresAt <= debit.createdAt || debit.points >= 0)
+          throw new Error('Invalid points redemption for cancellation: ' + debit.id)
+        const remainingMs = debit.expiresAt.getTime() - debit.createdAt.getTime()
+        return {
+          id: 'RESTORE-' + debit.id, customerId: debit.customerId, bookingId: booking.id,
+          sourceLotId: debit.sourceLotId, type: 'restored' as const, points: -debit.points,
+          createdAt: cancelledAt, expiresAt: new Date(cancelledAt.getTime() + remainingMs),
+          ruleSnapshot: { cancellationKind: kind, redemptionId: debit.id, remainingMs },
+        }
+      }))
+    }
+  }
   const snapshot = cancellationRefundSnapshot(before, kind)
   const summary = summarizeBooking({
     ...facts.inputs.get(booking.id)!,
@@ -109,7 +129,7 @@ export async function cancelLockedBooking(
     .set({
       status: 'cancelled',
       cancellationKind: kind,
-      cancelledAt: new Date(),
+      cancelledAt,
       cancelReason: reason,
       holdExpiresAt: null,
       refundEntitlementAmount: money(snapshot.refundEntitlementMinor),

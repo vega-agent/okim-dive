@@ -66,6 +66,7 @@ const ledgerType: Record<string, { en: string; zh: string; tone: Tone }> = {
   earned: { en: 'Earned', zh: '已累积', tone: 'ok' },
   redeemed: { en: 'Redeemed', zh: '已抵扣', tone: 'pending' },
   expired: { en: 'Expired', zh: '已过期', tone: 'neutral' },
+  restored: { en: 'Restored', zh: '已退回', tone: 'ok' },
   reversed: { en: 'Reversed', zh: '已冲正', tone: 'neutral' },
 }
 
@@ -344,7 +345,7 @@ export default function MyOkimView({ data, missingTrip }: { data: Data; missingT
           <td data-label={t('Date', '日期')}>
             <span className="my-date-cell">
               {date(e.createdAt)}
-              {e.type === 'earned' && e.expiresAt && <span className="my-expiry">{t('Expires', '有效期至')} {date(e.expiresAt)}</span>}
+              {(e.type === 'earned' || e.type === 'restored') && e.expiresAt && <span className="my-expiry">{t('Expires', '有效期至')} {date(e.expiresAt)}</span>}
             </span>
           </td>
           <td data-label={t('Type', '类型')}>{badge(label(ledgerType, e.type, t), tone(ledgerType, e.type))}</td>

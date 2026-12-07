@@ -45,14 +45,14 @@ export function spendablePoints<T extends Lot>(
   rows: T[], completed: ReadonlySet<string>, now: Date, issuedTiomanEntitlementIds: ReadonlySet<string> = new Set(),
 ) {
   const earned = rows
-    .filter((r) => r.type === 'earned')
+    .filter((r) => r.type === 'earned' || r.type === 'restored')
     .sort((a, b) => (a.expiresAt?.getTime() ?? 0) - (b.expiresAt?.getTime() ?? 0) || a.id.localeCompare(b.id))
   const balances = new Map(earned.map((lot) => [lot.id, lot.points]))
   const writtenOff = new Map<string, number>()
   let available = 0, total = 0
   for (const row of rows) {
     total += row.points
-    if (row.type === 'earned') continue
+    if (balances.has(row.id)) continue
     if (row.sourceLotId && balances.has(row.sourceLotId)) {
       balances.set(row.sourceLotId, balances.get(row.sourceLotId)! + row.points)
       if (row.type === 'expired' && row.points < 0)
@@ -79,7 +79,7 @@ export function spendablePoints<T extends Lot>(
     const eligible = lot.tiomanEntitlementId
       ? issuedTiomanEntitlementIds.has(lot.tiomanEntitlementId)
       : lot.bookingId && completed.has(lot.bookingId)
-    if (eligible) {
+    if (lot.type === 'restored' || eligible) {
       spendable.push({ lot, amount })
       available += amount
     }
