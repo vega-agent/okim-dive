@@ -11,6 +11,7 @@ import {
 import { documentNumber, verifiedDocumentOwner } from './tioman-documents'
 import { queueTiomanDocument, deliverTiomanDocument } from './tioman-document-mail'
 import { kindLabels } from './tioman-options'
+import { deliverTiomanClaimInvitation } from './tioman-claim-mail'
 import { ensureTiomanEntitlement, reconcilePreviousDiverEmail } from './tioman-rewards'
 import { requireInstructor } from './portal-actions'
 import { IRIS_INSTRUCTOR_ID, lockInstructorCalendar, type CalendarTransaction } from './instructor-availability'
@@ -33,7 +34,8 @@ export async function completeTiomanParticipant(
   tx: CalendarTransaction,
   participantId: string,
   expectedRevision: number,
-  actor: string
+  actor: string,
+  locale: 'en' | 'zh' = 'en',
 ) {
   const [fact] = await tx
     .select({ recordedAt: outcomes.recordedAt, prior: participants.completedAt })
@@ -56,7 +58,7 @@ export async function completeTiomanParticipant(
       .update(participants)
       .set({ attendanceState: 'completed', completedAt: fact.recordedAt, completedBy: actor })
       .where(eq(participants.id, participantId))
-    await ensureTiomanEntitlement(tx, participantId)
+    await ensureTiomanEntitlement(tx, participantId, locale)
   }
   return fact.prior ?? fact.recordedAt
 }
@@ -210,13 +212,17 @@ export async function commitTiomanOutcome(form: FormData) {
       const previousEmail = student.email?.trim().toLowerCase()
       if (participantEmail && previousEmail && previousEmail !== participantEmail.toLowerCase())
         await reconcilePreviousDiverEmail(tx, activityId, previousEmail)
+      const locale = form.get('documentLocale') === 'zh' ? 'zh' : 'en'
       const completedAt =
-        action === 'complete' ? await completeTiomanParticipant(tx, participantId, expectedVersion, actorId) : null
+        action === 'complete' ? await completeTiomanParticipant(tx, participantId, expectedVersion, actorId, locale) : null
       await tx.update(activities).set({ version }).where(eq(activities.id, activityId))
       return { status: 'saved' as const, outcomeId, version, completedAt: completedAt?.toISOString() ?? null }
     })
     if (result.status === 'saved') {
-      if (result.completedAt) await deliverTiomanDocument('tioman-invoice-' + result.outcomeId)
+      if (result.completedAt) {
+        await deliverTiomanDocument('tioman-invoice-' + result.outcomeId)
+        await deliverTiomanClaimInvitation(participantId)
+      }
       revalidatePath('/portal')
       revalidatePath('/myokim')
     }

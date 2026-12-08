@@ -101,7 +101,7 @@ for (const locale of ['en', 'zh']) {
         ])
         await complete('B')
         const pending = await pool.query(
-          `SELECT claim_deadline, completed_at, issued_customer_id FROM tioman_entitlements WHERE participant_id=$1`,
+          `SELECT claim_deadline, completed_at, issued_customer_id, claim_invitation FROM tioman_entitlements WHERE participant_id=$1`,
           [id + 'B'],
         )
         expect(pending.rows[0].issued_customer_id).toBeNull()
@@ -119,6 +119,31 @@ for (const locale of ['en', 'zh']) {
         await expect(row('B')).toContainText(t('Pending verification', '待验证'))
         await expect(row('B')).toContainText(deadline)
         await expect(row('A')).toContainText(t('Points awarded', '已发放积分'))
+        const invitation = pending.rows[0].claim_invitation
+        expect(invitation.status).toBe('suppressed')
+        expect(invitation.payload.to).toBe(joinEmail)
+        expect(invitation.payload.text).toContain(t('Malaysia time','马来西亚时间'))
+        expect(invitation.locale).toBe(locale)
+        expect(invitation.payload.text).not.toContain(sponsor.email)
+        const claimLink = invitation.payload.text.split('\n').at(-1)
+        expect(claimLink).toBe(baseURL + '/myokim')
+        await b.goto(claimLink)
+        await expect(b.locator('input[name=email]')).toBeVisible()
+        await expect(row('A').getByRole('button', button('Resend points invitation','重发积分邀请'))).toHaveCount(0)
+        await expect(row('B')).toContainText(t('Email suppressed','邮件发送已关闭'))
+        const resend = row('B').getByRole('button', button('Resend points invitation','重发积分邀请'))
+        await resend.click()
+        await expect(row('B')).toContainText(t('Please wait before sending again.','请稍后再试。'))
+        // Age only this test recipient's budget reservation.
+        await pool.query(`update audit_log set at=at-interval '2 minutes'
+          where action='invitation_mail_attempt' and meta->>'invitationId'=$1`, [id + 'B'])
+        await resend.click()
+        await expect.poll(async () => (await pool.query(
+          "select claim_invitation->>'key' as key from tioman_entitlements where participant_id=$1", [id + 'B'])).rows[0].key).not.toBe(invitation.key)
+        const resent = (await pool.query('select claim_invitation, claim_deadline from tioman_entitlements where participant_id=$1', [id + 'B'])).rows[0]
+        expect(resent.claim_invitation.payload).toEqual(invitation.payload)
+        expect(+new Date(resent.claim_deadline)).toBe(+new Date(claim_deadline))
+        await checkLayout(iris, '#tioman-bookings')
         const deadlineElement = row('B').locator('time[datetime]')
         await expect
           .poll(() =>

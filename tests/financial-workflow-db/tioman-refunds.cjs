@@ -94,6 +94,8 @@ test('two payers fund one diver: partial refunds reconcile by source and seriali
     await assert.rejects(submit(), /Forbidden/)
     const {retryTiomanDocument} = require('../../src/lib/tioman-payment-actions.ts')
     await assert.rejects(retryTiomanDocument(form({documentId: 'unrelated'})), /Forbidden/)
+    const {resendTiomanClaimInvitation} = require('../../src/lib/tioman-reward-actions.ts')
+    await assert.rejects(resendTiomanClaimInvitation(participantId, 'stale-key'), /Forbidden/)
     role = 'instructor'
     assert.equal((await submit()).status, 'invalid', 'No entitlement before a revised charge')
     const { recordTiomanCancellation } = require('../../src/lib/tioman-payment-actions.ts')

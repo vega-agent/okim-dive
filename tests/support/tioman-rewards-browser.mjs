@@ -145,6 +145,7 @@ export async function seedRewardClass(pool, actor, sponsor, graduate, returning)
           'DELETE FROM audit_log WHERE actor_user_id=$1 OR actor_user_id IN (SELECT id FROM users WHERE email=$2)',
           [actor, joinEmail],
         )
+        await db.query("DELETE FROM audit_log WHERE action='invitation_mail_attempt' AND meta->>'invitationId'=$1", [id + 'B'])
         await db.query('DELETE FROM verification_tokens WHERE identifier=$1', [joinEmail])
         await db.query('DELETE FROM signup_names WHERE email=$1', [joinEmail])
         await db.query('DELETE FROM sessions WHERE "userId" IN (SELECT id FROM users WHERE email=$1)', [joinEmail])

@@ -10,6 +10,7 @@ import {
   users,
 } from '@/db/schema'
 import { lockInstructorCalendar, type CalendarTransaction } from './instructor-availability'
+import { pendingClaimInvitation } from './tioman-claim-mail'
 import { readTiomanCompletion } from './tioman-completion-facts'
 import { cashAward } from './points-accounting'
 import { awardExpiry } from './points-validity'
@@ -83,7 +84,7 @@ export async function issueMatchedTiomanEntitlement(
   return true
 }
 
-export async function ensureTiomanEntitlement(tx: CalendarTransaction, participantId: string) {
+export async function ensureTiomanEntitlement(tx: CalendarTransaction, participantId: string, locale: 'en' | 'zh' = 'en') {
   const [existing] = await tx.select({ id: ent.id }).from(ent).where(eq(ent.participantId, participantId))
   if (existing) return
   const completion = await readTiomanCompletion(tx, participantId)
@@ -104,7 +105,10 @@ export async function ensureTiomanEntitlement(tx: CalendarTransaction, participa
     expiresAt: award ? awardExpiry(completedAt, award.ruleSnapshot.expiryMonths) : null,
     claimDeadline: award ? awardExpiry(completedAt, 1) : null,
   })
-  if (award) await issueMatchedTiomanEntitlement(tx, participantId, new Date())
+  if (award && award.awardPoints > 0 && !(await issueMatchedTiomanEntitlement(tx, participantId, new Date()))) {
+    await tx.update(ent).set({ claimInvitation: pendingClaimInvitation(locale) })
+      .where(eq(ent.participantId, participantId))
+  }
 }
 
 /** A contact correction can also resolve another diver's formerly shared address. */

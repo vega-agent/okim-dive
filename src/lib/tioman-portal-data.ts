@@ -13,6 +13,7 @@ import {
   tiomanParties as p,
 } from '@/db/schema'
 import { classAttendanceRecorded, tiomanAccountColumns } from './tioman-finance'
+import type { TiomanClaimInvitation } from './tioman-claim-mail'
 import { listTiomanDocuments } from './tioman-documents'
 import { tiomanDocumentMail as mail } from '@/db/schema'
 import { localCalendarDate } from './payment-schedule'
@@ -68,6 +69,9 @@ export async function readTiomanPortal() {
               points: entitlement.awardPoints,
               deadline: entitlement.claimDeadline,
               issuedTo: entitlement.issuedCustomerId,
+              invitationStatus: sql<TiomanClaimInvitation['status'] | null>`${entitlement.claimInvitation}->>'status'`,
+              invitationKey: sql<string | null>`${entitlement.claimInvitation}->>'key'`,
+              invitationRecipient: sql<string | null>`${entitlement.claimInvitation}->'payload'->>'to'`,
             },
             certificationReview: sql<string | null>`(select log.meta->>'reason' from audit_log log
               where log.entity='tioman_participant' and log.entity_id=${d.id}

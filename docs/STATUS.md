@@ -63,13 +63,19 @@ Local evidence on 6 December: four production-build Chromium guest journeys (EN 
 
 Local restoration checks passed for individual and trip-wide cancellation, declined postponement, retries, mixed expiry dates, spending restored points and the three excluded cancellation reasons. The guarded trip-wide payment checks used the Tioman rehearsal schema on loopback. Four production-build browser journeys checked My Okim and Portal in English and Simplified Chinese at 390 and 1280 px.
 
-## Tioman receipts and individual invoices — locally verified, 7 December 2026
+## Tioman receipts and individual invoices — protected Preview, 7 December 2026
 
 Each transfer has one payer receipt. Each recorded refund has a receipt for the original payer. Completing a diver issues that person’s invoice with their activity fee, return charges and any agreed adjustment. A later refund keeps the invoice as issued and creates a separate refund receipt.
 
 Members open **My Okim → Tioman documents**. Iris opens **Portal → Money → Tioman documents** for all documents and forwarding status. A missing or ambiguous account match queues the itemised document to `IRIS_DOCUMENT_EMAIL` in Iris’s portal language. Issuing the document and queuing its email share one transaction. Iris can retry a pending or failed send. If the provider’s deduplication window has passed with delivery unconfirmed, the portal asks Iris to check delivery. Existing payer receipts remain accessible. Automatic forwarding and individual invoice issuance start with new events.
 
-Local verification passed 56 guarded database tests, 51 payment unit tests and 12 production-build browser journeys. English and Simplified Chinese document checks ran at 390 and 1280 px with email suppressed. Migration rollback and reapplication preserved the original contents of all 42 tables, including synthetic payment, refund and completion history, and queued zero historical emails. The final rehearsal contained only the baseline instructor across 43 tables. Hosted migration, live delivery and Preview release await separate approval. [Migration reviewed locally](../src/db/migrations/20261207_tioman_documents.sql)
+Local verification passed 56 guarded database tests, 51 payment unit tests and 12 production-build browser journeys. English and Simplified Chinese document checks ran at 390 and 1280 px with email suppressed. Migration rollback and reapplication preserved the original contents of all 42 tables, including synthetic payment, refund and completion history, and queued zero historical emails. The final rehearsal contained only the baseline instructor across 43 tables. The hosted migration was applied and commit `06af6ca` was released to Iris’s protected Singapore Preview on 7 December. Live document delivery to Iris’s inbox still needs verification. [Document migration](../src/db/migrations/20261207_tioman_documents.sql)
+
+## Tioman guest points invitations — local implementation
+
+For new individual completions, a positive unclaimed award queues an invitation to the diver’s own roster email. The message uses Iris’s selected portal language and gives the original deadline in Malaysia time. The diver opens My Okim and verifies that email to claim. Iris can see the recipient and delivery status or resend from the participant’s reward details in **Portal → Actions → Tioman bookings**. A corrected guest address gets an invitation while the original claim remains open. Missing or shared addresses need Iris’s review. Existing verified members receive their eligible points directly.
+
+The [local migration](../src/db/migrations/20261207_tioman_claim_invitations.sql) adds one nullable column to the individual entitlement. Existing completions keep their original claim and receive no automatic email. 59 guarded database tests, 51 payment unit tests and eight production-build browser journeys passed. Coverage included completion replay, recipient correction, expiry, zero awards, rate limits, interrupted delivery and verification. English and Simplified Chinese browser journeys ran at 390 and 1280 px with email suppressed. A migration rollback and retry preserved a historical award and its dates. Hosted migration and deployment are pending.
 
 ## Tioman booking and instructor availability
 

@@ -675,6 +675,7 @@ export const tiomanEntitlements = pgTable('tioman_entitlements', {
   normalizedEmail: text('normalized_email'),
   claimDeadline: timestamp('claim_deadline', {withTimezone:true}),
   ruleSnapshot: jsonb('rule_snapshot').$type<import('../lib/tioman-reward-rule').TiomanRule>(),
+  claimInvitation: jsonb('claim_invitation').$type<import('../lib/tioman-claim-mail').TiomanClaimInvitation>(),
   basis: jsonb('basis').$type<import('../lib/tioman-reward-rule').AwardSource[]>().notNull(),
   awardPoints: integer('award_points').notNull(),
   expiresAt: timestamp('expires_at', {withTimezone:true}),

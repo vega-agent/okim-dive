@@ -13,6 +13,7 @@ import {
 } from '@/db/schema'
 import { requireInstructor } from './portal-actions'
 import { lockInstructorCalendar } from './instructor-availability'
+import { deliverTiomanClaimInvitation, pendingClaimInvitation } from './tioman-claim-mail'
 import { issueMatchedTiomanEntitlement, reconcilePreviousDiverEmail } from './tioman-rewards'
 
 export async function correctTiomanRewardEmail(form: FormData) {
@@ -34,7 +35,10 @@ export async function correctTiomanRewardEmail(form: FormData) {
       .for('update')
     if (!activity || activity.version !== version) return { status: 'stale' as const }
     const [diver] = await tx
-      .select({ email: divers.email, issued: ent.issuedCustomerId, deadline: ent.claimDeadline })
+      .select({
+        email: divers.email, issued: ent.issuedCustomerId, deadline: ent.claimDeadline,
+        points: ent.awardPoints, invitation: ent.claimInvitation,
+      })
       .from(divers)
       .innerJoin(ent, eq(ent.participantId, divers.id))
       .where(and(eq(divers.id, participantId), eq(divers.activityId, activityId)))
@@ -67,10 +71,20 @@ export async function correctTiomanRewardEmail(form: FormData) {
     }
     const previousEmail = diver.email?.trim().toLowerCase()
     if (previousEmail && previousEmail !== email) await reconcilePreviousDiverEmail(tx, activityId, previousEmail)
-    await issueMatchedTiomanEntitlement(tx, participantId, new Date())
-    return { status: 'saved' as const }
+    const now = new Date()
+    const issued = await issueMatchedTiomanEntitlement(tx, participantId, now)
+    if (diver.invitation && previousEmail !== email && !issued && diver.points > 0 && diver.deadline >= now) {
+      await tx.update(ent).set({ claimInvitation: pendingClaimInvitation(diver.invitation.locale) })
+        .where(eq(ent.participantId, participantId))
+      return { status: 'saved' as const, sendCorrection: true }
+    }
+    return { status: 'saved' as const, sendCorrection: false }
   })
-  if (result.status === 'saved') revalidatePath('/portal')
+  if (result.status === 'saved') {
+    if (result.sendCorrection) await deliverTiomanClaimInvitation(participantId)
+    revalidatePath('/portal')
+    return { status: 'saved' as const }
+  }
   return result
 }
 
@@ -113,5 +127,13 @@ export async function flagTiomanCertification(form: FormData) {
     return { status: 'flagged' as const }
   })
   if (result.status === 'flagged') revalidatePath('/portal')
+  return result
+}
+
+export async function resendTiomanClaimInvitation(participantId: string, expectedKey: string) {
+  await requireInstructor()
+  if (!participantId || !expectedKey) return 'unavailable'
+  const result = await deliverTiomanClaimInvitation(participantId, expectedKey)
+  revalidatePath('/portal')
   return result
 }

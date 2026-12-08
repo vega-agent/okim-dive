@@ -2,7 +2,7 @@
 
 import { useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
-import { correctTiomanRewardEmail, flagTiomanCertification } from '@/lib/tioman-reward-actions'
+import { correctTiomanRewardEmail, flagTiomanCertification, resendTiomanClaimInvitation } from '@/lib/tioman-reward-actions'
 import type { TiomanParty } from '@/lib/tioman-portal-data'
 import type { Locale } from '@/lib/use-locale'
 
@@ -22,16 +22,42 @@ export default function TiomanRewardStatus({
   const details = useRef<HTMLDetailsElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [sendNotice, setSendNotice] = useState('')
   const reward = diver.reward
   if (!reward) return null
   if (!reward.deadline) return <p>{t('Reward rule unavailable', '尚未设置积分规则')}</p>
+  const invitation = reward.invitationStatus
+  const deliveryLabel = {
+    pending: t('Pending', '待发送'),
+    sending: t('Sending', '发送中'),
+    accepted: t('Accepted by email provider', '邮件服务已接收'),
+    suppressed: t('Email suppressed', '邮件发送已关闭'),
+    failed: t('Send failed', '发送失败'),
+    uncertain: t('Delivery unconfirmed', '发送结果待确认'),
+    rate_limited: t('Send limit reached', '已达发送上限'),
+    check_email: t('Check the diver’s email', '请核对潜水员邮箱'),
+  }
+  const delivery = invitation && <p>{t('Points invitation', '积分领取邀请')} · {deliveryLabel[invitation]}
+    {reward.invitationRecipient && ' · ' + reward.invitationRecipient}</p>
+  async function resend() {
+    if (busy || !reward?.invitationKey) return
+    setBusy(true)
+    setSendNotice('')
+    try {
+      const result = await resendTiomanClaimInvitation(diver.id, reward.invitationKey)
+      if (result === 'wait') setSendNotice(t('Please wait before sending again.', '请稍后再试。'))
+      if (result === 'unavailable') setSendNotice(t('Review the current claim details before sending.', '请核对当前领取状态。'))
+      router.refresh()
+    } catch {
+      setSendNotice(t('Could not confirm the send. Reload to check its status.', '未能确认发送结果，请刷新查看。'))
+    } finally { setBusy(false) }
+  }
+  const pastDelivery = reward.invitationRecipient ? delivery : null
   if (reward.issuedTo)
     return (
-      <p>
-        {t('Points awarded', '已发放积分')} · {reward.points}
-      </p>
+      <><p>{t('Points awarded', '已发放积分')} · {reward.points}</p>{pastDelivery}</>
     )
-  if (!reward.points) return <p>{t('Net spend earns 0 points', '实付金额可获 0 积分')}</p>
+  if (!reward.points) return <><p>{t('Net spend earns 0 points', '实付金额可获 0 积分')}</p>{pastDelivery}</>
   const deadline = new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'zh-CN', {
     dateStyle: 'medium',
     timeStyle: 'medium',
@@ -76,6 +102,13 @@ export default function TiomanRewardStatus({
         {t('Verify by', '验证截止')} <time dateTime={new Date(reward.deadline).toISOString()}>{deadline}</time>{' '}
         {t('Malaysia time', '马来西亚时间')}
       </p>
+      {delivery}
+      {invitation && !diver.verificationClosed && diver.email && !diver.duplicateDiverEmail && (
+        <button type="button" className="btn btn-secondary btn-compact" disabled={busy} onClick={resend}>
+          {reward.invitationRecipient ? t('Resend points invitation', '重发积分邀请') : t('Send points invitation', '发送积分邀请')}
+        </button>
+      )}
+      {sendNotice && <p role="status">{sendNotice}</p>}
       {!diver.email && <p>{t('Diver email missing', '缺少潜水员邮箱')}</p>}
       {diver.duplicateDiverEmail && (
         <p>
