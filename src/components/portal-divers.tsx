@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import PortalDialog from './portal-dialog'
+import AwardPointsDialog from './award-points-dialog'
 import {
   changePortalInvite,
   createPortalInvite,
@@ -118,9 +119,12 @@ export default function PortalDivers({ roster }: { roster: RosterInvite | null }
   const dateTime = (at: string) => malaysiaTime.format(new Date(at)) + ' ' + t('Malaysia time', '马来西亚时间')
   return (
     <div id="divers" className="portal-divers">
-      <button className="btn btn-primary" onClick={create}>
-        {t('Create invitation', '创建邀请')}
-      </button>
+      <div className="portal-row-buttons">
+        <button className="btn btn-primary" onClick={create}>
+          {t('Create invitation', '创建邀请')}
+        </button>
+        <AwardPointsDialog locale={locale} />
+      </div>
       {error && !dialog && (
         <p role="alert">
           {errorText}{' '}

@@ -41,13 +41,34 @@ type Lot = {
   points: number
   expiresAt: Date | null
 }
+
+function manualAwardLotIds(lots: Lot[]) {
+  const manualIds = new Set<string>()
+  const restorationsBySource = new Map<string, string[]>()
+  for (const lot of lots) {
+    if (lot.type === 'manual') manualIds.add(lot.id)
+    if (lot.type === 'restored' && lot.sourceLotId) {
+      const children = restorationsBySource.get(lot.sourceLotId) ?? []
+      children.push(lot.id)
+      restorationsBySource.set(lot.sourceLotId, children)
+    }
+  }
+  // Set iteration also visits added IDs, following successive cancellations
+  // regardless of the order in which their ledger rows were read.
+  for (const source of manualIds) {
+    for (const restored of restorationsBySource.get(source) ?? []) manualIds.add(restored)
+  }
+  return manualIds
+}
+
 export function spendablePoints<T extends Lot>(
   rows: T[], completed: ReadonlySet<string>, now: Date, issuedTiomanEntitlementIds: ReadonlySet<string> = new Set(),
 ) {
   const earned = rows
-    .filter((r) => r.type === 'earned' || r.type === 'restored')
+    .filter((r) => r.type === 'earned' || r.type === 'manual' || r.type === 'restored')
     .sort((a, b) => (a.expiresAt?.getTime() ?? 0) - (b.expiresAt?.getTime() ?? 0) || a.id.localeCompare(b.id))
   const balances = new Map(earned.map((lot) => [lot.id, lot.points]))
+  const manualIds = manualAwardLotIds(earned)
   const writtenOff = new Map<string, number>()
   let available = 0, total = 0
   for (const row of rows) {
@@ -74,12 +95,15 @@ export function spendablePoints<T extends Lot>(
     }
     if (!lot.expiresAt || lot.expiresAt <= now) {
       expired.push({ lot, amount })
+      // Manual grants drop out of the displayed balance at the agreed cutoff,
+      // even if a later redemption has yet to post their expiry entry.
+      if (manualIds.has(lot.id)) total -= amount
       continue
     }
     const eligible = lot.tiomanEntitlementId
       ? issuedTiomanEntitlementIds.has(lot.tiomanEntitlementId)
       : lot.bookingId && completed.has(lot.bookingId)
-    if (lot.type === 'restored' || eligible) {
+    if (lot.type === 'manual' || lot.type === 'restored' || eligible) {
       spendable.push({ lot, amount })
       available += amount
     }

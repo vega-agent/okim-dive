@@ -23,7 +23,7 @@ export default async function PortalPage() {
   if (!db) throw new Error('Database unavailable')
   const manageInvitations = Boolean(await registrationOwner())
   const [book, queue, ledger, customerRows, tripRows, settingRows, policyRows, messageRows, readRows, auditRows, tioman, guestMail, claims] = await Promise.all([
-    readPaymentBooks({ instructor: true }), db.select({id:inquiries.id,name:inquiries.name,email:inquiries.email,whatsapp:inquiries.whatsapp,preferredDates:inquiries.preferredDates,groupSize:inquiries.groupSize,interest:inquiries.interest,interestDetail:inquiries.interestDetail,message:inquiries.message,status:inquiries.status,tripId:inquiries.tripId}).from(inquiries), db.select().from(pointsLedger),
+    readPaymentBooks({ instructor: true }), db.select({id:inquiries.id,name:inquiries.name,email:inquiries.email,whatsapp:inquiries.whatsapp,preferredDates:inquiries.preferredDates,groupSize:inquiries.groupSize,interest:inquiries.interest,interestDetail:inquiries.interestDetail,message:inquiries.message,status:inquiries.status,tripId:inquiries.tripId}).from(inquiries), db.select().from(pointsLedger).orderBy(desc(pointsLedger.createdAt), desc(pointsLedger.id)),
     db.select({ id: customers.id, name: customers.name }).from(customers),
     db.select().from(trips),
     db.select().from(settings),
@@ -97,7 +97,15 @@ export default async function PortalPage() {
       paymentToday: b.departureTimezone ? localCalendarDate(new Date(), b.departureTimezone) : null })),
     tioman,
     queue: queue.filter(i=>i.status==='new' || tiomanInquiryKind(i.interestDetail)).map(({tripId,...i}) => ({ ...i, tripTitle: tripId ? tripTitles[tripId] ?? null : null })),
-    ledger: ledger.map(e => ({ ...e, tiomanKind: issued.kindByLot.get(e.id) ?? issued.kindByLot.get(e.sourceLotId ?? '') ?? null, customerName: customerNames[e.customerId] || e.customerId })),
+    ledger: ledger.map(e => ({
+      id: e.id, type: e.type, points: e.points, rmAmount: e.rmAmount, rateSnapshot: e.rateSnapshot,
+      customerName: customerNames[e.customerId] || e.customerId,
+      tiomanKind: issued.kindByLot.get(e.id) ?? issued.kindByLot.get(e.sourceLotId ?? '') ?? null,
+      ...(e.type === 'manual' && {
+        awardedAt: e.createdAt.toISOString(), expiresAt: e.expiresAt?.toISOString(),
+        ...(manageInvitations && { reason: e.note }),
+      }),
+    })),
     receipts: receipts.filter(row => row.verifiedAt && row.receiptNo).map(row => {
       const number = (receiptCounts.get(row.bookingId) ?? 0) + 1
       receiptCounts.set(row.bookingId, number)

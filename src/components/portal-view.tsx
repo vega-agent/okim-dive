@@ -8,6 +8,7 @@
 // Deep Sea primary, white secondary, coral only on destructive confirms.
 // Identifiers explained once; payment UUIDs never displayed (§13/§14).
 import PortalDivers, {type RosterInvite} from './portal-divers'
+import { formatManualAwardExpiry } from '@/lib/points-validity'
 import TiomanDocumentList from './tioman-document-list'
 import TiomanBookings, {InquiryFacts} from './tioman-booking-form'
 import type {PortalInquiry,TiomanPortalData} from '@/lib/tioman-portal-data'
@@ -41,7 +42,7 @@ type Data = {
   receipts: { id: string; bookingId: string; number: number; paidOn: string | null; refundableMinor: number; amount: string; currency: string; kind: string }[]
   queue: Inquiry[]
   tioman: TiomanPortalData
-  ledger: { id: string; customerId: string; customerName: string; type: string; points: number; rmAmount: string | null; rateSnapshot: string | null; tiomanKind: TiomanKind | null }[]
+  ledger: { id: string; customerName: string; type: string; points: number; rmAmount: string | null; rateSnapshot: string | null; tiomanKind: TiomanKind | null; awardedAt?: string; expiresAt?: string; reason?: string | null }[]
   trips: PortalTrip[]
   settings: PortalSettingsData
   policies: PortalPolicy[]
@@ -71,7 +72,7 @@ const bookingStatus: Record<string, { en: string; zh: string; tone: Tone }> = {
   eligibility_declined: { en: 'Withdrawn', zh: '已退出', tone: 'neutral' },
   expired: { en: 'Expired', zh: '已过期', tone: 'neutral' },
 }
-const ledgerTone: Record<string, Tone> = { earned: 'ok', restored: 'ok', redeemed: 'pending', expired: 'neutral', reversed: 'neutral' }
+const ledgerTone: Record<string, Tone> = { earned: 'ok', manual: 'ok', restored: 'ok', redeemed: 'pending', expired: 'neutral', reversed: 'neutral' }
 const paymentKind: Record<string, { en: string; zh: string }> = {
   deposit: { en: 'Deposit', zh: '订金' }, balance: { en: 'Balance', zh: '尾款' }, full: { en: 'Full', zh: '全款' }, refund: { en: 'Refund', zh: '退款' },
 }
@@ -132,7 +133,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
   const label = (m: Record<string, { en: string; zh: string }>, key: string) => { const v = m[key]; return v ? t(v.en, v.zh) : key }
   const tone = (m: Record<string, { tone: Tone }>, key: string) => m[key]?.tone ?? 'neutral'
   const money = (currency: string, amount: string) => `${currency} ${Number(amount).toFixed(2)}`
-  const date = (iso: string) => new Date(iso).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  const date = (iso: string, timeZone?: string) => new Date(iso).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone })
   const tripName = (b: { tripTitle: { en: string; zh: string } | null; productId?: string }) => b.tripTitle ? t(b.tripTitle.en, b.tripTitle.zh) : (b.productId ?? '')
   const diverName = (bookingId: string) => data.manifest.find(b => b.id === bookingId)?.customerName ?? bookingId
   const bookingOption = (b: Booking) => `${b.customerName} · ${tripName(b)} · ${b.id}`
@@ -422,7 +423,15 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
           <thead><tr><th>{t('Customer', '客户')}</th><th>{t('Type', '类型')}</th><th>{t('Points', '积分')}</th><th>{t('RM amount', 'RM 金额')}</th><th>{t('Rate snapshot', '汇率快照')}</th></tr></thead>
           <tbody>{visibleLedger.map(e => <tr key={e.id}>
             <td data-label={t('Customer', '客户')}>{e.customerName}</td>
-            <td data-label={t('Type', '类型')}>{badge(t(e.type, { earned: '已累积', restored: '已退回', redeemed: '已抵扣', expired: '已过期', reversed: '已冲正' }[e.type] ?? e.type), ledgerTone[e.type] ?? 'neutral')}{e.tiomanKind && <span className="portal-hint"> {t('Tioman', '刁曼岛')} · {t(...kindLabels[e.tiomanKind])}</span>}</td>
+            <td data-label={t('Type', '类型')}>
+              <div className="portal-ledger-details">
+                {badge(e.type === 'manual' ? t('Manual award', '手动发放') : t(e.type, { earned: '已累积', restored: '已退回', redeemed: '已抵扣', expired: '已过期', reversed: '已冲正' }[e.type] ?? e.type), ledgerTone[e.type] ?? 'neutral')}
+                {e.tiomanKind && <span className="portal-hint"> {t('Tioman', '刁曼岛')} · {t(...kindLabels[e.tiomanKind])}</span>}
+                {e.awardedAt && <div className="portal-hint">{t('Awarded', '发放日期')} {date(e.awardedAt, 'Asia/Kuala_Lumpur')}</div>}
+                {e.expiresAt && <div className="portal-hint">{t('Valid through', '有效期至')} {formatManualAwardExpiry(e.expiresAt, locale)} {t('(Malaysia time)', '（马来西亚时间）')}</div>}
+                {e.reason && <div className="portal-hint">{t('Private reason', '内部备注')} · {e.reason}</div>}
+              </div>
+            </td>
             <td data-label={t('Points', '积分')}>{e.points}</td>
             <td data-label={t('RM amount', 'RM 金额')}>{e.rmAmount == null ? '—' : 'RM ' + Number(e.rmAmount).toFixed(2)}</td>
             <td data-label={t('Rate snapshot', '汇率快照')}>{e.rateSnapshot ?? '—'}</td>

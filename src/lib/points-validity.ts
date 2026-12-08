@@ -6,6 +6,13 @@ export function pointsValidityMonths(value: unknown) {
   return value
 }
 
+// Manual grants store midnight immediately after their last spendable Malaysia day.
+export function formatManualAwardExpiry(cutoff: string, locale: 'en' | 'zh') {
+  return new Date(Date.parse(cutoff) - 1).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-GB', {
+    timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', year: 'numeric',
+  })
+}
+
 // Malaysia observes UTC+8 year-round. Shift into its calendar before clamping month ends.
 export function awardExpiry(earnedAt: Date, months: number) {
   const offset = 8 * 60 * 60 * 1000

@@ -289,3 +289,41 @@ main.portal label.portal-complete { display: inline-flex; align-items: center; g
 
 .portal-directory-row { padding-block: .65rem; overflow-wrap: anywhere; }
 .portal-directory-row + .portal-directory-row { border-top: 1px solid var(--whisper-border); }
+
+.portal-ledger-details { min-width: 0; overflow-wrap: anywhere; }
+.portal-ledger-details .portal-hint { margin: .15rem 0 0; }
+
+/* Manual points grant, Portal → Divers. */
+.award-points { display: grid; gap: 1rem; }
+.award-points fieldset { min-width: 0; margin: 0; border: 0; padding: 0; }
+.award-points .award-picker { gap: .5rem; }
+.award-member-list, .award-selected {
+  max-height: min(12rem, 26dvh); overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--whisper-border); border-radius: 8px;
+}
+.award-member-list > p, .award-member-list > div, .award-member-list > button { margin: .5rem .75rem; }
+.award-picker .award-member, .award-selected li {
+  display: flex; align-items: center; gap: .65rem; min-height: 44px; padding: .4rem .75rem;
+}
+.award-member + .award-member, .award-selected li + li { border-top: 1px solid var(--whisper-border); }
+.award-member { cursor: pointer; }
+.award-member:focus-within, .award-member:hover { background: rgba(168, 218, 220, .18); }
+.award-member input { width: 1.15rem; height: 1.15rem; flex: none; accent-color: var(--ocean-deep); }
+.award-member span, .award-selected span { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.award-member small, .award-selected small { display: block; font-size: .82rem; color: var(--ink-soft); }
+.award-review { justify-self: start; min-height: 44px; padding: .25rem .4rem; font: inherit; color: var(--ocean-deep); border: 0; background: transparent; cursor: pointer; }
+.award-review:disabled { cursor: default; }
+.award-selected { list-style: none; margin: 0; padding: 0; }
+.award-selected li, .award-footer { justify-content: space-between; }
+.award-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.award-fields label { align-content: end; }
+.award-fields label:last-child { grid-column: 1 / -1; }
+.award-footer { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.award-footer .btn { white-space: normal; }
+@media (max-width: 520px) {
+  .award-member-list { max-height: min(10rem, 23dvh); }
+  .award-footer .btn { width: 100%; }
+}
+@media (max-width: 359px) {
+  .award-fields { grid-template-columns: 1fr; }
+}

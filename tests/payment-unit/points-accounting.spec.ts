@@ -136,4 +136,5 @@ test('each restored allocation expires at its own cutoff and never credits the o
   expect(spendablePoints(ledger, completed, new Date(+expiry - 1)).available).toBe(100)
   expect(spendablePoints(ledger, completed, expiry).available).toBe(80)
   expect(spendablePoints(ledger, completed, restored.expiresAt).available).toBe(0)
+  expect(spendablePoints(ledger, completed, restored.expiresAt).total).toBe(100)
 })

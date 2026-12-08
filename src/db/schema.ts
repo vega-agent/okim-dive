@@ -296,7 +296,7 @@ export const pointsLedger = pgTable('points_ledger', {
   customerId: text('customer_id').notNull().references(() => customers.id),
   bookingId: text('booking_id').references(() => bookings.id),
   paymentId: text('payment_id').references(() => payments.id),
-  type: text('type', { enum: ['earned', 'redeemed', 'expired', 'reversed', 'restored'] }).notNull(),
+  type: text('type', { enum: ['earned', 'manual', 'redeemed', 'expired', 'reversed', 'restored'] }).notNull(),
   points: integer('points').notNull(),
   rmAmount: numeric('rm_amount', { precision: 12, scale: 2 }),
   rateSnapshot: numeric('rate_snapshot', { precision: 10, scale: 4 }),

@@ -70,8 +70,7 @@ export default async function MyOkimPage({searchParams}:{searchParams:Promise<{r
   const tripById = new Map(tripRows.map(t => [t.id, t]))
   const invoiceByBooking = new Map(invoiceRows.map(i => [i.bookingId, i]))
 
-  // Balance is always derived from the ledger (MVP-SPEC §7). "Available" mirrors
-  // the redemption gate for both completed overseas bookings and issued Tioman awards.
+  // Use the same eligibility and expiry calculation as the redemption action.
   const now = new Date()
   const completedIds = new Set(bookingRows.filter(b => b.status === 'completed').map(b => b.id))
   const { total: totalPoints, available: availablePoints } = spendablePoints(

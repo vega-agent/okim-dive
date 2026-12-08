@@ -13,6 +13,7 @@ import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import TiomanDocumentList from './tioman-document-list'
 import type { listTiomanDocuments } from '@/lib/tioman-documents'
 import { kindLabels } from '@/lib/tioman-options'
+import { formatManualAwardExpiry } from '@/lib/points-validity'
 import type { TiomanKind } from '@/db/schema'
 import { useLocale, pick, type Locale } from '@/lib/use-locale'
 import { setCustomerLocale } from '@/lib/booking-actions'
@@ -67,6 +68,7 @@ const cancellations: Record<CancellationKind, [string,string]> = {
 }
 const ledgerType: Record<string, { en: string; zh: string; tone: Tone }> = {
   earned: { en: 'Earned', zh: '已累积', tone: 'ok' },
+  manual: { en: 'Manual award', zh: '手动发放', tone: 'ok' },
   redeemed: { en: 'Redeemed', zh: '已抵扣', tone: 'pending' },
   expired: { en: 'Expired', zh: '已过期', tone: 'neutral' },
   restored: { en: 'Restored', zh: '已退回', tone: 'ok' },
@@ -335,10 +337,9 @@ export default function MyOkimView({ data, missingTrip }: { data: Data; missingT
           <span className="my-stat-label">{t('Available to redeem', '可用积分')}</span>
         </div>
       </div>
-      <p className="portal-hint">{t('Not yet awarded before individual completion. No points for no-shows, withdrawals, cancelled or declined bookings.', '个人预订完成前尚未发放积分。未出席、退出、取消或被拒的预订不获积分。')}</p>
+      <p className="portal-hint">{t('Booking points are awarded after individual completion. No points for no-shows, withdrawals, cancelled or declined bookings.', '预订积分在确认个人完成后发放。未出席、退出、取消或被拒的预订不获积分。')}</p>
       {data.ledger.length === 0 ? <div className="portal-empty">
         <h3>{t('No points activity yet', '暂无积分记录')}</h3>
-        <p>{t('Points are not yet awarded until Iris completes your individual booking.', 'Iris 确认个人预订完成前，积分尚未发放。')}</p>
       </div> : <table className="portal-table">
         <thead><tr>
           <th>{t('Date', '日期')}</th>
@@ -352,6 +353,7 @@ export default function MyOkimView({ data, missingTrip }: { data: Data; missingT
           <td data-label={t('Date', '日期')}>
             <span className="my-date-cell">
               {date(e.createdAt)}
+              {e.type === 'manual' && e.expiresAt && <span className="my-expiry">{t('Valid through', '有效期至')} {formatManualAwardExpiry(e.expiresAt, locale)} {t('(Malaysia time)', '（马来西亚时间）')}</span>}
               {(e.type === 'earned' || e.type === 'restored') && e.expiresAt && <span className="my-expiry">{t('Expires', '有效期至')} {date(e.expiresAt)}</span>}
             </span>
           </td>

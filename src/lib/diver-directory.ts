@@ -3,14 +3,13 @@ import type { transactionDb } from '@/db'
 
 type ClaimDate = { deadline: string; expired: boolean }
 
-// Read the source booking and entitlement records. Listing a guest never creates a customer.
-export async function readDiverDirectory(db: NonNullable<typeof transactionDb>, offset: number) {
+// Shared by the directory, member search, and the final eligibility check under lock.
+export function directoryMemberCtes() {
   const allowlist = (process.env.AUTH_INSTRUCTOR_EMAILS ?? '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean)
-  const result = await db.execute(sql`
-    WITH excluded(email) AS (
+  return sql`excluded(email) AS (
       SELECT jsonb_array_elements_text(${JSON.stringify(allowlist)}::jsonb)
       UNION SELECT lower(btrim(entry)) FROM settings,
         jsonb_array_elements_text(value::jsonb->'emails') AS entry WHERE key='instructor_emails'
@@ -20,7 +19,13 @@ export async function readDiverDirectory(db: NonNullable<typeof transactionDb>, 
       FROM customers c JOIN users u ON u.id=c.user_id
       WHERE u."emailVerified" IS NOT NULL AND c.merged_into IS NULL
         AND NOT EXISTS (SELECT 1 FROM excluded WHERE email=lower(btrim(u.email)))
-    ), participants AS (
+    )`
+}
+
+// Read the source booking and entitlement records. Listing a guest never creates a customer.
+export async function readDiverDirectory(db: NonNullable<typeof transactionDb>, offset: number) {
+  const result = await db.execute(sql`
+    WITH ${directoryMemberCtes()}, participants AS (
       SELECT p.*,nullif(lower(btrim(p.email)),'') AS mailbox,
         count(*) OVER (PARTITION BY p.activity_id,lower(btrim(p.email))) AS same_address
       FROM tioman_participants p
