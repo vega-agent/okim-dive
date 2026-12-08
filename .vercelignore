@@ -6,3 +6,5 @@
 test-results/
 playwright-report/
 *.tsbuildinfo
+data/trips/*-sample.json
+data/trips/tioman-reef-weekend.json

@@ -105,8 +105,8 @@ export default function TripContentEditor({ trip, consumed, deposits }: { trip: 
               <TranslateButton from={otherLang} to={lang} getTexts={() => [otherVal('notes')]} onResults={([v]) => fillText('notes', v)} />
             </div>
             <div className="translate-field ta span-2">
-              <label htmlFor="content-requirements">{t('Requirements text', '要求说明')}</label>
-              <textarea id="content-requirements" name="requirementsText" rows={2} defaultValue={val('requirementsText')} maxLength={2000} placeholder={t('Certification and experience expectations…', '证书与经验要求…')} />
+              <label htmlFor="content-requirements">{t('Additional requirements notes', '参加要求补充说明')}</label>
+              <textarea id="content-requirements" name="requirementsText" rows={2} defaultValue={val('requirementsText')} maxLength={2000} placeholder={t('Add details beyond the requirements in trip settings…', '补充行程设置中未列明的参加要求…')} />
               <TranslateButton from={otherLang} to={lang} getTexts={() => [otherVal('requirementsText')]} onResults={([v]) => fillText('requirementsText', v)} />
             </div>
             <div className="translate-field">

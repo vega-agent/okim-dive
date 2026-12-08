@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import type { transactionDb } from '@/db'
 import { auditLog, bookings, customers, invoices, payments, policyVersions, trips } from '@/db/schema'
 import { bookingTravelDates, travelDateRange, travelAuditFields, travelAuditScope } from './booking-travel-dates'
+import { needsTransfer, readTransferInstructions } from './payment-instructions'
 import { readLockedPaymentFacts } from './payment-queries'
 
 type Database = NonNullable<typeof transactionDb>
@@ -18,8 +19,10 @@ function documentAccess(viewer: Viewer, completedOnly: boolean) {
 export async function readInvoice(db: Database, viewer: Viewer, bookingId: string) {
   return db.transaction(async tx => {
     const [row] = await tx.select({
-      number: invoices.number, issuedAt: invoices.issuedAt, customerName: sql<string>`case when ${bookings.guestEmail} is not null then ${bookings.declarations}->>'name' else ${customers.name} end`, customerEmail: sql<string>`coalesce(${bookings.guestEmail}, ${customers.email})`,
-      tripTitleEn: trips.titleEn, tripTitleZh: trips.titleZh, travelDatesEn: trips.travelDatesEn, travelDatesZh: trips.travelDatesZh, bookingStatus: bookings.status, policyVersion: policyVersions.version,
+      number: invoices.number, issuedAt: invoices.issuedAt,
+      currentAsOf: sql<string>`to_char(transaction_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
+      customerName: sql<string>`case when ${bookings.guestEmail} is not null then ${bookings.declarations}->>'name' else ${customers.name} end`, customerEmail: sql<string>`coalesce(${bookings.guestEmail}, ${customers.email})`,
+      tripTitleEn: trips.titleEn, tripTitleZh: trips.titleZh, travelDatesEn: trips.travelDatesEn, travelDatesZh: trips.travelDatesZh, bookingStatus: bookings.status, eligibility: bookings.eligibilityStatus, policyVersion: policyVersions.version,
       tripId: trips.id, travelStart: trips.travelStart, travelEnd: trips.travelEnd, zone: trips.departureTimezone,
       header: { id: bookings.id, productType: bookings.productType, departureTimezone: bookings.departureTimezone,
         originalPriceAmount: bookings.originalPriceAmount, currency: bookings.currency, paymentRevision: bookings.paymentRevision,
@@ -36,8 +39,11 @@ export async function readInvoice(db: Database, viewer: Viewer, bookingId: strin
       .where(travelAuditScope([tripId],[bookingId])).orderBy(auditLog.at,auditLog.id)
     const change = bookingTravelDates(audits,bookingId,tripId)
     const dates = change ? change.agreed : travelDateRange(travelStart,travelEnd,zone)
-    return { ...document, travelDatesEn: change ? dates : dates ?? document.travelDatesEn,
-      travelDatesZh: change ? dates : dates ?? document.travelDatesZh, pendingDates: change?.proposed ?? null, issuedAt: issuedAt.toISOString().slice(0, 10), summary: facts.summaries.get(bookingId)! }
+    const summary = facts.summaries.get(bookingId)!
+    const instructions = needsTransfer(document.bookingStatus, summary.outstandingMinor, document.eligibility)
+      ? await readTransferInstructions(tx) : null
+    return { ...document, instructions, travelDatesEn: change ? dates : dates ?? document.travelDatesEn,
+      travelDatesZh: change ? dates : dates ?? document.travelDatesZh, pendingDates: change?.proposed ?? null, issuedAt: issuedAt.toISOString().slice(0, 10), summary }
   }, { isolationLevel: 'repeatable read', accessMode: 'read only' })
 }
 

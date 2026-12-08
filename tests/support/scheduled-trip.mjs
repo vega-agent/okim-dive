@@ -12,8 +12,8 @@ export function scheduledTripTest(sql, {requireSuppressedEmail = false} = {}) {
       const id = 'scheduled-sipadan-fixture-'+randomUUID()
       await sql.transaction([
         sql`INSERT INTO trips(id,slug,title_en,title_zh,sales_mode,status,published,sample,price_amount,deposit_type,deposit_value,
-          balance_due_date,capacity,travel_start,travel_end)
-          VALUES (${id},${id},'Sipadan scheduled fixture','西巴丹定期测试行程','scheduled','open',true,false,1200,'fixed',360,current_date+30,4,current_date+45,current_date+48)`,
+          balance_due_date,capacity,travel_start,travel_end,req_insurance)
+          VALUES (${id},${id},'Sipadan scheduled fixture','西巴丹定期测试行程','scheduled','open',true,false,1200,'fixed',360,current_date+30,4,current_date+45,current_date+48,true)`,
         sql`INSERT INTO trip_deposits(id,trip_id,sort,amount,due_date,due_days)
           VALUES (${id+'-d1'},${id},0,360,current_date+10,35)`,
       ])

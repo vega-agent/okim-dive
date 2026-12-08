@@ -55,6 +55,12 @@ TIOMAN_BROWSER_BUILD=1 ./node_modules/.bin/playwright test -c playwright.tioman.
 
 The forwarding mailbox, reward activation setting and recorded local results are documented in [project status](docs/STATUS.md#overseas-guest-booking).
 
+## Public trip catalogue
+
+Trips and Contact read published database listings and exclude historical demos. A database outage leaves the general enquiry choices available. The normal trip bootstrap loads only the on-request Tioman listing. For a deliberate local demo, `node scripts/seed-trips.ts --local-demo` uses the attested loopback rehearsal database. The public app has no bundled trip fallback. Dispose of the local demo database after use.
+
+Contact reads its public WhatsApp number from Portal → Settings → Public WhatsApp. The [initial setting](src/db/migrations/20261208_public_whatsapp.sql) installs the owner-approved number in an empty setting and preserves subsequent edits. Saving a blank number hides the public link.
+
 ## Validation and service limits
 
 For local static checks:

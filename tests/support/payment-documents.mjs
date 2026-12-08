@@ -23,7 +23,7 @@ test('documents enforce owner and completion scope, pin bank-date receipts and l
   }
   const savedSecret = process.env.CRON_SECRET
   try {
-    for (const name of ['payment-actions','payment-queries','payment-documents','booking-lifecycle']) replace('../../src/lib/'+name+'.ts')
+    for (const name of ['payment-actions','payment-queries','payment-documents','booking-lifecycle','overseas-guest-mail']) replace('../../src/lib/'+name+'.ts')
     replace('../../src/db/index.ts',{db,transactionDb:db})
     replace('../../src/lib/portal-actions.ts',{requireInstructor:async()=>run})
     replace('next/cache',{revalidatePath(){}})

@@ -8,11 +8,14 @@ import { CheckoutInvitation } from './registration-invitation'
 // Bilingual via useLocale (data-driven surface).
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { depositAcknowledgment } from '@/lib/policy-kinds'
+import { tripRequirementLines, type TripRequirements } from '@/lib/trip-requirements'
 import CertificationFields from './certification-fields'
 import TripPaymentRows from './trip-payment-rows'
 import type { StageInput } from '@/lib/payment-schedule'
 import EquipmentEditor from './equipment-editor'
 import { useLocale, pick } from '@/lib/use-locale'
+import TransferInstructionsView from './transfer-instructions'
 import { requestMagicLink, createBooking, setCustomerLocale, type BookingResult } from '@/lib/booking-actions'
 
 type PolicyText = { id: string; version: number; bodyEn: string; bodyZh: string }
@@ -25,6 +28,9 @@ export type BookingWizardProps = {
   stages: StageInput[]
   currency: string
   today: string
+  requirements: TripRequirements
+  requirementsTextEn: string | null
+  requirementsTextZh: string | null
   acceptedOffer: string
   authenticated: boolean
   customerName: string
@@ -87,13 +93,12 @@ const L = {
   bookingIdLabel: ['Booking reference', '预订编号'],
   schedule: ['Payment schedule', '付款安排'],
   payTitle: ['How to pay', '如何付款'],
-  payStep1: ['Transfer the deposit externally (bank transfer or PayNow), using your Booking ID as the reference.', '通过外部方式支付订金（银行转账或 PayNow），以预订编号作为转账备注。'],
+  payStep1: ['Use your booking reference when paying the deposit.', '支付订金时，请以预订编号作为转账备注。'],
   payStep2: ['Send the transfer screenshot to Iris via WhatsApp.', '通过 WhatsApp 将转账截图发给 Iris。'],
   payStep3: ['Iris records your payment. You can find your receipt in My Okim.', 'Iris 核对并登记付款后，你可以在“我的 Okim”查看收据。'],
   contactLink: ['Contact details for WhatsApp', 'WhatsApp 联系方式'],
   viewMyOkim: ['View My Okim', '前往我的 Okim'],
   backToTrip: ['Back to trip', '返回行程'],
-  bankNote: ['Iris will share her receiving account details with you directly.', 'Iris 会直接向你提供收款账户信息。'],
 } as const
 
 export function BookingHero() {
@@ -167,13 +172,15 @@ export default function BookingWizard(props: BookingWizardProps) {
     if (res.status === 'created') { setResult(res); setStep('confirmed') }
     else if (res.status === 'invalid') setNotice(t(L.invalidMsg))
     else if (res.status === 'trip_unavailable') setNotice(t(L.unavailableMsg))
-    else if (res.status === 'offer_changed') setNotice(t(['The payment schedule changed. Reload this page to review it before booking.', '付款安排已更新，请刷新本页，核对后再预订。']))
+    else if (res.status === 'offer_changed') setNotice(t(['Trip details changed. Reload this page to review the requirements and payment schedule before booking.', '行程资料已更新。请刷新本页，核对参加要求和付款安排后再预订。']))
     else if (res.status === 'already_booked') setNotice(t(['There is already a reservation for this email. Contact Iris for help.', '此邮箱已有预订，如需帮助请联系 Iris。']))
     else if (res.status === 'trip_full') setNotice(t(L.fullMsg))
     else if (res.status === 'unauthenticated') { setNotice(t(L.unauthMsg)); setStep('email') }
     else setNotice(t(L.errorMsg))
   }
 
+  const requirements = tripRequirementLines(props.requirements, locale)
+  const requirementNote = pick(locale, props.requirementsTextEn, props.requirementsTextZh)
   const stepIndex = step === 'email' || step === 'sent' ? 0 : step === 'details' ? 1 : 2
 
   return (
@@ -241,18 +248,23 @@ export default function BookingWizard(props: BookingWizardProps) {
               <label htmlFor="b-whatsapp">{t(L.whatsappLabel)}</label>
               <input id="b-whatsapp" defaultValue={props.diverProfile?.phone} name="whatsapp" type="tel" placeholder={t(L.whatsappPlaceholder)} autoComplete="tel" />
             </div>
+            {(requirements.length > 0 || requirementNote) && <section className="form-group">
+              <h4>{t(['Trip requirements', '参加要求'])}</h4>
+              {requirements.length > 0 && <ul>{requirements.map(line => <li key={line}>{line}</li>)}</ul>}
+              {requirementNote && <p>{requirementNote}</p>}
+            </section>}
             <CertificationFields prefix="booking" agency={props.diverProfile?.agency} level={props.diverProfile?.level} locale={locale}/>
 
             <div className="form-group">
               <label htmlFor="b-dives">{t(L.divesLabel)} *</label>
               <input id="b-dives" defaultValue={props.diverProfile?.dives} name="logged_dives" type="number" min={0} max={10000} required inputMode="numeric" placeholder={t(L.divesPlaceholder)} />
             </div>
-            <div className="form-group form-consent">
+            {props.requirements.reqInsurance && <div className="form-group form-consent">
               <label><input type="checkbox" name="insurance" required /> {t(L.insuranceLabel)} *</label>
-            </div>
-            <div className="form-group form-consent">
+            </div>}
+            {props.requirements.reqMedical && <div className="form-group form-consent">
               <label><input type="checkbox" name="medical" required /> {t(L.medicalLabel)} *</label>
-            </div>
+            </div>}
             <div className="form-group">
               <label htmlFor="b-emergency-name">{t(L.emergencyNameLabel)} *</label>
               <input id="b-emergency-name" name="emergency_name" required placeholder={t(L.emergencyNamePlaceholder)} />
@@ -278,7 +290,7 @@ export default function BookingWizard(props: BookingWizardProps) {
               <label><input type="checkbox" name="accept_policy" required /> {t(L.acceptLabel)} *</label>
             </div>
             <div className="form-group form-consent">
-              <label><input type="checkbox" name="accept_deposits" required /> {t(['I understand that paid deposits are retained if I withdraw, miss a payment and my booking is cancelled, or do not attend. If Okim cancels, or I decline a postponement, all paid amounts are refundable.', '我明白，若我退出、因未付款而被取消预订或未出席，已付订金将不予退还。若 Okim 取消行程，或我不接受改期，所有已付款项均可退还。'])} *</label>
+              <label><input type="checkbox" name="accept_deposits" required /> {t(depositAcknowledgment)} *</label>
               <Link className="text-link" href="/refund-policy" target="_blank" rel="noreferrer">{t(L.refundHeading)}</Link>
             </div>
             {notice && <p className="form-status form-status-error" role="alert">{notice}</p>}
@@ -301,14 +313,18 @@ export default function BookingWizard(props: BookingWizardProps) {
               result.acknowledgment === 'failed' ? t(['The booking email could not be sent. Your booking is saved. Contact Iris if you need a copy.', '预订邮件发送失败。你的预订已保存，如需副本请联系 Iris。']) :
               t(['Your booking is saved. Email delivery is unconfirmed. Contact Iris if you need a copy.', '你的预订已保存，邮件发送情况尚未确认。如需副本请联系 Iris。'])
             }</p>}
-            <h4>{t(L.payTitle)}</h4>
-            <ol className="booking-pay-steps">
-              <li>{t(L.payStep1)}</li>
-              <li>{t(L.payStep2)} <Link href="/contact" className="text-link">{t(L.contactLink)}</Link></li>
-              <li>{props.authenticated ? t(L.payStep3) : t(['Iris will forward your receipt after recording the payment.', 'Iris 登记收款后会将收据转发给你。'])}</li>
-            </ol>
-            <p className="booking-intro">{t(L.bankNote)}</p>
-            <p className="booking-intro">{t(['Paid deposits are retained if you withdraw, miss a payment and your booking is cancelled, or do not attend. All payments are refundable if Okim cancels or you decline a postponement.', '若你退出、因未付款被取消预订或未出席，已付订金不予退还。若 Okim 取消行程或你不接受改期，所有已付款项均可退还。'])}</p>
+            {result.instructions && <>
+              <h4>{t(L.payTitle)}</h4>
+              <TransferInstructionsView instructions={result.instructions} locale={locale} />
+              <ol className="booking-pay-steps">
+                <li>{t(L.payStep1)}</li>
+                <li>{t(L.payStep2)} <Link href="/contact" className="text-link">{t(L.contactLink)}</Link></li>
+                <li>{props.authenticated ? t(L.payStep3) : t(['Iris will forward your receipt after recording the payment.', 'Iris 登记收款后会将收据转发给你。'])}</li>
+              </ol>
+            </>}
+            <details><summary>{t(L.refundHeading)} · {t(L.version)} {props.refund.version}</summary>
+              <div className="booking-policy-body">{pick(locale, props.refund.bodyEn, props.refund.bodyZh)}</div>
+            </details>
             <div className="booking-actions">
               {props.authenticated && <Link className="btn btn-primary" href="/myokim">{t(L.viewMyOkim)}</Link>}
               <Link className="text-link" href={`/trips/${props.slug}`}>{t(L.backToTrip)}</Link>

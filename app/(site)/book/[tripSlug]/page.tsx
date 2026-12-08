@@ -2,15 +2,15 @@
 import type { Metadata } from 'next'
 import { isScheduledDeparture, tripEnquiryHref } from '@/lib/trip-sales'
 import { notFound, redirect } from 'next/navigation'
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray } from 'drizzle-orm'
 import { auth } from '@/auth'
 import { db } from '@/db'
 import { bookings, customers, policyVersions } from '@/db/schema'
 import SiteFooter from '@/components/site-footer'
 import { getPublishedTripOffer } from '@/lib/trip-offer'
 import { SLOT_STATUSES } from '@/lib/trip-display'
-import { localCalendarDate } from '@/lib/payment-schedule'
 import { offerFingerprint } from '@/lib/booking-reservation'
+import { getTripRequirements } from '@/lib/trip-requirements'
 import BookingWizard, { BookingAvailability, BookingHero } from '@/components/booking-wizard'
 import CustomerSetup from '@/components/customer-setup'
 
@@ -23,7 +23,7 @@ export default async function BookPage({ params: paramsPromise }: { params: Prom
   if (!db) notFound()
   const offer = await getPublishedTripOffer(params.tripSlug)
   if (!offer) notFound()
-  const { trip, stages } = offer
+  const { trip, stages, today, status } = offer
   if (!isScheduledDeparture(trip)) redirect(tripEnquiryHref(trip))
 
   const session = await auth()
@@ -43,13 +43,12 @@ export default async function BookPage({ params: paramsPromise }: { params: Prom
     customerName = rows[0]?.name ?? ''
   }
 
-  const today = localCalendarDate(new Date(), trip.departureTimezone)
-  const [occupied] = await db.select({ count: sql<number>`count(*)::int`,
-    mine: sql<boolean>`coalesce(bool_or(${bookings.customerId} = ${session?.user?.customerId ?? null}),false)` })
-    .from(bookings).where(and(eq(bookings.productType, 'trip'), eq(bookings.productId, trip.id), inArray(bookings.status, SLOT_STATUSES.slice())))
-  const beforeDeparture = Boolean(trip.travelStart && today < localCalendarDate(trip.travelStart, trip.departureTimezone))
-  const full = beforeDeparture && (trip.status === 'full' || (trip.status === 'open' && occupied.count >= trip.capacity))
-  const bookable = trip.status === 'open' && !occupied.mine && !full && stages.length > 0 && beforeDeparture
+  const ownBooking = session?.user?.customerId ? await db.select({ id: bookings.id }).from(bookings)
+    .where(and(eq(bookings.productType, 'trip'), eq(bookings.productId, trip.id),
+      eq(bookings.customerId, session.user.customerId), inArray(bookings.status, [...SLOT_STATUSES]))).limit(1) : []
+  const reserved = ownBooking.length > 0
+  const full = status === 'full'
+  const bookable = status === 'open' && !reserved
   // '' = name setup pending (unique diver names, owner decision 2026-11-21).
   const needsSetup = Boolean(session?.user?.customerId) && customerName === ''
 
@@ -66,6 +65,9 @@ export default async function BookPage({ params: paramsPromise }: { params: Prom
                 titleZh={trip.titleZh}
                 priceDisplay={trip.currency + ' ' + Number(trip.priceAmount).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 currency={trip.currency} stages={stages} today={today}
+                requirements={getTripRequirements(trip)}
+                requirementsTextEn={trip.requirementsTextEn}
+                requirementsTextZh={trip.requirementsTextZh}
                 acceptedOffer={offerFingerprint(trip, stages)}
                 authenticated={Boolean(session?.user)}
                 diverProfile={diverProfile}
@@ -76,7 +78,7 @@ export default async function BookPage({ params: paramsPromise }: { params: Prom
                 terms={{ id: terms.id, version: terms.version, bodyEn: terms.bodyEn, bodyZh: terms.bodyZh }}
               />
             ) : (
-              <BookingAvailability full={full} reserved={occupied.mine}
+              <BookingAvailability full={full} reserved={reserved}
                 slug={trip.slug} titleEn={trip.titleEn} titleZh={trip.titleZh} />
             )}
           </div>

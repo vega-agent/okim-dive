@@ -1,6 +1,4 @@
-// M2 port of legacy-static/trips.html (design preserved verbatim).
-// M3: trip cards + detail dialog render from Postgres (src/lib/trips.ts,
-// seed JSON fallback); no client-side data fetch.
+// Public trip cards and dialogs use the current published catalogue.
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import SiteFooter from '@/components/site-footer'

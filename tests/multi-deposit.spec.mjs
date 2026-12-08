@@ -6,6 +6,7 @@ const { buildTripStages, deriveDisplay, publishBlockers } = require('../src/lib/
 const trip = {
   priceAmount: '3000.00', currency: 'MYR', departureTimezone: 'Asia/Kuala_Lumpur',
   balanceDueDate: '2027-03-01', capacity: 1, travelStart: '2027-03-10', travelEnd: '2027-03-15',
+  reqCertLevel: null, reqMinDives: null, reqInsurance: false, reqMedical: true, requirementsTextEn: null, requirementsTextZh: null,
   titleEn: 'Sample', titleZh: '示例', locationEn: 'Island', locationZh: '海岛',
   summaryEn: 'Diving', summaryZh: '潜水', highlightsEn: ['Reef'], highlightsZh: ['礁石'],
   itineraryEn: ['Dive'], itineraryZh: ['潜水'], includedEn: ['Guide'], includedZh: ['向导'],
@@ -63,7 +64,7 @@ test.describe('booking', () => {
       const acceptedOffer = offerFingerprint({ ...trip, id, travelStart: new Date('2099-03-10T00:00:00Z'), travelEnd: null }, buildTripStages(trip, deposits))
       const requests = ids.map(customerId => ({
         customerId, userId: customerId, slug: id, operationKey: randomUUID(), acceptedOffer, name: 'Diver',
-        refundVersionId: policies[0], termsVersionId: policies[1], declarations: { certLevel: 'Open Water' }, equipment: {},
+        refundVersionId: policies[0], termsVersionId: policies[1], declarations: { certLevel: 'Open Water', medical: true }, equipment: {},
       }))
       // An intentional invoice-stage DB failure proves the preceding booking/stage inserts roll back.
       await client.query("create function pg_temp.reject_fixture_invoice() returns trigger language plpgsql as $$ begin raise exception 'fixture invoice rejection'; end $$")
@@ -79,6 +80,10 @@ test.describe('booking', () => {
       await client.query("update trips set travel_start='2099-03-11' where id=$1", [id])
       expect((await reserveTripBooking(db, requests[0])).status).toBe('offer_changed')
       await client.query("update trips set travel_start='2099-03-10' where id=$1", [id])
+      await client.query('update trips set req_insurance=true where id=$1', [id])
+      expect((await reserveTripBooking(db, requests[0])).status).toBe('offer_changed')
+      await client.query('update trips set req_insurance=false where id=$1', [id])
+      expect((await reserveTripBooking(db, { ...requests[0], declarations: {} })).status).toBe('invalid')
       const outcomes = await Promise.all(requests.map(r => reserveTripBooking(db, r)))
       expect(outcomes.map(r => r.status).sort()).toEqual(['created', 'trip_full'])
       const winner = outcomes.findIndex(r => r.status === 'created')
@@ -140,7 +145,7 @@ test('schedule editor saves an incomplete draft, rejects a third deposit, and co
   }
   const actionFile = require.resolve('../src/lib/trip-actions.ts')
   // Trip cancellation imports the ledger reader; scope that module to this test's pool too.
-  for(const file of [actionFile,require.resolve('../src/lib/booking-lifecycle.ts'),require.resolve('../src/lib/payment-queries.ts')]){
+  for(const file of [actionFile,require.resolve('../src/lib/booking-lifecycle.ts'),require.resolve('../src/lib/payment-queries.ts'),require.resolve('../src/lib/overseas-guest-mail.ts')]){
     cache.set(file,require.cache[file])
     delete require.cache[file]
   }
@@ -279,7 +284,7 @@ test('payments allocate partial and combined receipts, replay original results, 
     expect((await client.query('select count(*)::int n from payment_claims where booking_id=$1',[id])).rows[0].n).toBe(4)
     expect(externalSends).toBe(0)
   } finally {
-    for (const file of ['../src/lib/payment-actions.ts','../src/lib/payment-queries.ts']) {
+    for (const file of ['../src/lib/payment-actions.ts','../src/lib/payment-queries.ts','../src/lib/overseas-guest-mail.ts']) {
       try { delete require.cache[require.resolve(file)] } catch { /* The initial red run has no module yet. */ }
     }
     for (const [file, entry] of cache) { if (entry) require.cache[file] = entry; else delete require.cache[file] }
@@ -303,7 +308,7 @@ test('refunds preserve booked terms through postponement, allocate multiple sour
   const {db,pool}=createLocalPaymentDb()
   const conn=await pool.connect(), id='refunds-'+randomUUID(), bids=[id+'a',id+'b']
   const touched=new Map()
-  const app=['../src/lib/booking-lifecycle.ts','../src/lib/payment-actions.ts','../src/lib/trip-actions.ts','../src/lib/payment-queries.ts','../src/lib/portal-actions.ts','../src/lib/seamless-actions.ts']
+  const app=['../src/lib/overseas-guest-mail.ts','../src/lib/booking-lifecycle.ts','../src/lib/payment-actions.ts','../src/lib/trip-actions.ts','../src/lib/payment-queries.ts','../src/lib/portal-actions.ts','../src/lib/seamless-actions.ts']
   function stub(name,exports){
     const file=require.resolve(name),m=new Module(file)
     touched.set(file,require.cache[file]);m.loaded=true;m.exports=exports;require.cache[file]=m

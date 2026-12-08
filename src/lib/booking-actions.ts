@@ -6,7 +6,7 @@ import { auditLog, bookings, customers, trips } from '@/db/schema'
 import { and, eq, isNull, ne, sql } from 'drizzle-orm'
 import { randomUUID } from 'crypto'
 import { parseEquipment } from './diver-equipment'
-import { isScheduledDeparture } from './trip-sales'
+import { readPublishedTripOffers } from './trip-offer'
 import { reserveTripBooking, type ReservationResult } from './booking-reservation'
 import { revalidatePath } from 'next/cache'
 import { attemptBookingAcknowledgment, type AcknowledgmentStatus } from './booking-notifications'
@@ -59,8 +59,8 @@ export async function setCustomerName(formData: FormData): Promise<NameSetupResu
 export async function requestMagicLink(email: string, slug: string): Promise<MagicLinkResult> {
   const clean = email.trim().toLowerCase()
   if (!EMAIL_RE.test(clean) || !slug || !db) return { status: 'error' }
-  const [trip] = await db.select().from(trips).where(and(eq(trips.slug,slug),eq(trips.published,true))).limit(1)
-  if (!trip || trip.status !== 'open' || !isScheduledDeparture(trip)) return { status: 'error' }
+  const [offer] = await readPublishedTripOffers(slug)
+  if (offer?.status !== 'open') return { status: 'error' }
   if (!(await maySignIn(clean))) return { status: 'sent' }
   try {
     const result = await signIn('resend', { email: clean, redirectTo: `/book/${slug}`, redirect: false })
@@ -101,7 +101,7 @@ export async function createBooking(slug: string, formData: FormData): Promise<B
   const operationKey = text('operationKey', 100)
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operationKey) ||
       formData.get('accept_deposits') !== 'on' || !name || !certLevel || !Number.isInteger(loggedDives) ||
-      loggedDives < 0 || loggedDives > 10000 || !emergencyName || !emergencyPhone || !dob || !insurance || !medical || !accepted) {
+      loggedDives < 0 || loggedDives > 10000 || !emergencyName || !emergencyPhone || !dob || !accepted) {
     return { status: 'invalid' }
   }
   const termsVersionId = text('terms_version_id', 200)

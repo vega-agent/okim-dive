@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import { depositAcknowledgment } from '@/lib/policy-kinds'
 import { useLocale } from '@/lib/use-locale'
 import { publishPolicyVersion } from '@/lib/policy-actions'
 import type { PolicyKind } from '@/lib/policy-kinds'
@@ -75,6 +76,10 @@ export default function PolicyEditor({ kind, versions, published }: { kind: Poli
           <label htmlFor="policy-body-zh">{t('Policy text (Chinese)', '政策文案（中文）')} *</label>
           <textarea id="policy-body-zh" name="bodyZh" rows={14} maxLength={50000} defaultValue={current?.bodyZh ?? ''} placeholder={t('完整中文政策文案…', '完整中文政策文案…')} />
         </div>
+        {kind === 'refund' && <div className="portal-hint span-2">
+          <strong>{t('Deposit terms shown at checkout', '预订时显示的订金条款')}</strong>
+          <p>{depositAcknowledgment[lang === 'zh' ? 1 : 0]}</p>
+        </div>}
         {notice && <p className="form-status form-status-error span-2" role="alert">{notice}</p>}
         <div className="portal-field span-2">
           <span className="portal-field-label" id="policy-confirm-label">{t('Confirmation', '确认')}</span>

@@ -254,6 +254,40 @@ test('ordinary editor save preserves trip instants on unchanged departure-local 
   assert.deepEqual(changed.travelEnd,originalEnd)
 })
 
+test('trip settings preview and save retain local travel facts until the location changes', async () => {
+  const { tripLocationFacts, matchSite } = require('../../src/lib/locations.ts')
+  const custom = {
+    departureTimezone: 'Asia/Jayapura',
+    airportEn: 'Group arrival terminal', airportZh: '团队抵达航站楼',
+    jettyEn: 'Private charter pier', jettyZh: '包船码头',
+  }
+  const tripId = await seedTrip('location-facts', 3, {
+    locationKey: 'indonesia', diveSiteEn: ' Raja Ampat ', diveSiteZh: ' 四王群岛 ', ...custom,
+  })
+  async function previewAndSave(country, en, zh, expected) {
+    const before = await getTrip(tripId)
+    assert.deepEqual(tripLocationFacts(before, country, en, zh), expected)
+    const result = await actions.updateTripSettings(form({
+      tripId, locationKey: country, diveSiteEn: en, diveSiteZh: zh, titleEn: prefix + '-renamed',
+      priceAmount: '300', travelStart: day(3,10), travelEnd: day(3,14),
+    }))
+    assert.equal(result, undefined)
+    const saved = await getTrip(tripId)
+    for (const [key, value] of Object.entries(expected)) assert.equal(saved[key], value, key)
+  }
+  function referenceFacts(name, departureTimezone) {
+    const { airportEn, airportZh, jettyEn, jettyZh } = matchSite(name)
+    return { departureTimezone, airportEn, airportZh, jettyEn, jettyZh }
+  }
+  await previewAndSave('indonesia', 'Raja Ampat', '四王群岛', custom)
+  // Chinese can identify the site even when the English spelling is outside the reference list.
+  await previewAndSave('indonesia', 'Local itinerary stop', '蓝梦岛', referenceFacts('蓝梦', custom.departureTimezone))
+  await previewAndSave('thailand', 'Phuket', '普吉岛', referenceFacts('Phuket', 'Asia/Bangkok'))
+  await previewAndSave('thailand', 'Unlisted reef', '未收录礁区', {
+    departureTimezone: 'Asia/Bangkok', airportEn: null, airportZh: null, jettyEn: null, jettyZh: null,
+  })
+})
+
 test('rescheduling either end can produce one departure-local day without reversing stored instants', async () => {
   const start = new Date(day(4,10)+'T06:00:00Z')
   const end = new Date(day(4,11)+'T18:00:00Z')

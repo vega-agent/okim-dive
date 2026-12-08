@@ -7,18 +7,15 @@
  * shows exactly what the diver chose; trip selections link to the trips row.
  */
 import { randomUUID } from 'node:crypto'
-import { eq } from 'drizzle-orm'
-import { db } from '@/db'
+import { and, eq } from 'drizzle-orm'
+import { db, transactionDb } from '@/db'
 import { inquiries, trips } from '@/db/schema'
 
-export type InquiryResult = { status: 'success' | 'error' }
+import { publicTripFilter } from './public-trip-filter'
+import { isStaticContactInterest } from './contact-options'
+import { isTiomanSite, tiomanEnquiryInterest, tiomanEnquirySlug, tripInterestValue } from './trip-sales'
 
-// Form option values → trip slugs (seeded in scripts/seed-trips.ts).
-const TRIP_SLUGS: Record<string, string> = {
-  'trip-tioman-island': 'tioman-on-request',
-  'trip-sipadan-blue-current-week': 'sipadan-sample',
-  'trip-raja-ampat-reef-explorer': 'raja-ampat-sample',
-}
+export type InquiryResult = { status: 'success' | 'error' | 'withdrawn' }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const text = (formData: FormData, key: string, max: number) => String(formData.get(key) ?? '').trim().slice(0, max)
@@ -27,10 +24,10 @@ export async function submitInquiry(formData: FormData): Promise<InquiryResult> 
   const name = text(formData, 'name', 200)
   const email = text(formData, 'email', 200)
   const message = text(formData, 'message', 5000)
-  const interestRaw = text(formData, 'interest', 100)
+  const interestRaw = formData.get('interest')
   const consent = formData.get('consent') === 'on'
 
-  if (!name || !EMAIL_RE.test(email) || !message || !interestRaw || !consent) {
+  if (!name || !EMAIL_RE.test(email) || !message || typeof interestRaw !== 'string' || !consent) {
     return { status: 'error' }
   }
 
@@ -40,34 +37,44 @@ export async function submitInquiry(formData: FormData): Promise<InquiryResult> 
     return { status: 'error' }
   }
 
-  const interest = interestRaw.startsWith('course') ? 'course' : interestRaw.startsWith('trip') ? 'trip' : 'other'
-  const locale = formData.get('locale') === 'zh' ? 'zh' : 'en'
+  const namedTrip = interestRaw === tiomanEnquiryInterest || (interestRaw.startsWith('trip:') && interestRaw.length > 5)
+  if (!namedTrip && !isStaticContactInterest(interestRaw)) return { status: 'error' }
 
-  if (!db) return { status: 'error' }
+  const inquiry: typeof inquiries.$inferInsert = {
+    id: randomUUID(),
+    name,
+    email,
+    interest: namedTrip || interestRaw === 'trip-other' ? 'trip' : interestRaw.startsWith('course-') ? 'course' : 'other',
+    interestDetail: interestRaw,
+    message,
+    whatsapp: text(formData, 'whatsapp', 40) || null,
+    preferredDates: text(formData, 'dates', 200) || null,
+    groupSize,
+    certification: text(formData, 'certification', 200) || null,
+    locale: formData.get('locale') === 'zh' ? 'zh' : 'en',
+    consentAt: new Date(),
+  }
 
   try {
-    let tripId: string | null = null
-    const slug = TRIP_SLUGS[interestRaw]
-    if (slug) {
-      const found = await db.select({ id: trips.id }).from(trips).where(eq(trips.slug, slug)).limit(1)
-      tripId = found[0]?.id ?? null
+    if (namedTrip) {
+      if (!transactionDb) return { status: 'error' }
+      const target = interestRaw === tiomanEnquiryInterest
+        ? eq(trips.slug, tiomanEnquirySlug) : eq(trips.id, interestRaw.slice(5))
+      return await transactionDb.transaction(async (tx): Promise<InquiryResult> => {
+        // Keep publication and sales mode stable until the linked enquiry is saved.
+        const [trip] = await tx.select({ id: trips.id, slug: trips.slug, salesMode: trips.salesMode,
+          locationKey: trips.locationKey, locationEn: trips.locationEn, locationZh: trips.locationZh,
+          diveSiteEn: trips.diveSiteEn, diveSiteZh: trips.diveSiteZh })
+          .from(trips).where(and(publicTripFilter(), target)).for('share')
+        if (!trip || tripInterestValue(trip) !== interestRaw) return { status: 'withdrawn' }
+        // Tioman booking conversion uses interestDetail, while tripId identifies the selected listing.
+        const interestDetail = isTiomanSite(trip) ? tiomanEnquiryInterest : interestRaw
+        await tx.insert(inquiries).values({ ...inquiry, interestDetail, tripId: trip.id })
+        return { status: 'success' }
+      })
     }
-
-    await db.insert(inquiries).values({
-      id: randomUUID(),
-      name,
-      email,
-      interest,
-      interestDetail: interestRaw,
-      tripId,
-      message,
-      whatsapp: text(formData, 'whatsapp', 40) || null,
-      preferredDates: text(formData, 'dates', 200) || null,
-      groupSize,
-      certification: text(formData, 'certification', 200) || null,
-      locale,
-      consentAt: new Date(),
-    })
+    if (!db) return { status: 'error' }
+    await db.insert(inquiries).values(inquiry)
     return { status: 'success' }
   } catch {
     console.error('[contact] Inquiry could not be saved.')

@@ -3,7 +3,6 @@ const nextConfig = {
   // Server runtime (auth, API routes, DB) — no static export.
   // Portability rule (MVP-SPEC §2): host swap must stay a config change.
   serverExternalPackages: ['ws', '@neondatabase/serverless'],
-  outputFileTracingIncludes: { '/trips': ['./data/trips/**'] },
   async headers() {
     return [{
       source: '/tioman/roster',

@@ -95,8 +95,8 @@ async function seed(pool, secret, targetVerified) {
     if (readsOnly) return
     await db.query(`
       INSERT INTO trips(id,slug,title_en,title_zh,status,published,sample,price_amount,currency,deposit_type,deposit_value,
-        capacity,travel_start,travel_end,balance_due_date,balance_due_days,location_en,location_zh,departure_timezone)
-      VALUES ($1,$2,$3,$4,'open',true,true,1000,'MYR','fixed',200,1,$5::date,$6::date,$7::date,15,'Tioman Island','刁曼岛','Asia/Kuala_Lumpur')
+        capacity,travel_start,travel_end,balance_due_date,balance_due_days,location_en,location_zh,departure_timezone,req_insurance)
+      VALUES ($1,$2,$3,$4,'open',true,true,1000,'MYR','fixed',200,1,$5::date,$6::date,$7::date,15,'Tioman Island','刁曼岛','Asia/Kuala_Lumpur',true)
     `, [tripId, slug, 'Sample payment journey ' + runId.slice(0, 8), '示例付款行程 ' + runId.slice(0, 8), day(60), day(62), day(45)])
     await db.query(`
       INSERT INTO trip_deposits(id,trip_id,sort,amount,due_date,due_days)

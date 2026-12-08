@@ -4,6 +4,8 @@
 // via useLocale, unlike the DOM-dictionary marketing pages). Reuses the audited
 // trip-section presentation classes from the M2 dialog port.
 import Link from 'next/link'
+import { publicStatusLabels, type PublicTripStatus } from '@/lib/trip-availability'
+import { tripRequirementLines, type TripRequirements } from '@/lib/trip-requirements'
 import TripPaymentRows from './trip-payment-rows'
 import type { StageInput } from '@/lib/payment-schedule'
 import { useLocale, pick } from '@/lib/use-locale'
@@ -12,15 +14,13 @@ import { registerInterest } from '@/lib/seamless-actions'
 export type TripDetailData = {
   id: string
   slug: string
-  status: string
+  status: PublicTripStatus
   sample: boolean
   currency: string
   stages: StageInput[]
   today: string
   enquiryHref: string
-  bookable: boolean
-  capacity: number
-  consumed: number
+  requirements: TripRequirements | null
   interestState: 'registered' | 'error' | null
   titleEn: string; titleZh: string | null
   locationEn: string | null; locationZh: string | null
@@ -70,7 +70,6 @@ const L = {
   requirements: ['Requirements:', '报名要求：'],
   book: ['Book this trip', '预订此行程'],
   ask: ['Ask about this trip', '咨询此行程'],
-  fullBadge: ['Full', '已满'],
   interestTitle: ['Register interest', '登记意向'],
   interestIntro: ['This trip is full. Leave your details and Iris will contact you if a slot opens or she adds seats.', '此行程已满。留下你的联系方式，如有空位或增加名额，Iris 会联系你。'],
   interestName: ['Your name', '你的姓名'],
@@ -79,11 +78,9 @@ const L = {
   interestConsent: ['I agree to be contacted about this trip (PDPA).', '我同意就此行程与我联系（PDPA）。'],
   interestSubmit: ['Register interest', '登记意向'],
   interestRegistered: ['Interest registered — Iris will be in touch if a slot opens.', '意向已登记——如有空位，Iris 会与你联系。'],
-  interestError: ['Please check your name, email and consent, then try again.', '请检查姓名、邮箱与同意项后重试。'],
+  interestError: ['Interest could not be registered. Check the current availability and your contact details.', '未能登记意向。请查看当前名额并核对联系方式。'],
   back: ['← All trips', '← 全部行程'],
   sampleBadge: ['Sample trip', '示例行程'],
-  openBadge: ['Open', '开放预订'],
-  onRequestBadge: ['On request', '按需安排'],
 } as const
 
 function Section({ title, items, className = '' }: { title: string; items: string[] | null; className?: string }) {
@@ -99,18 +96,15 @@ function Section({ title, items, className = '' }: { title: string; items: strin
 export default function TripDetail({ trip }: { trip: TripDetailData }) {
   const locale = useLocale()
   const t = (pair: readonly [string, string]) => pick(locale, pair[0], pair[1])
-  const bookable = trip.bookable
-  const full = bookable && (trip.status === 'full' || trip.consumed >= trip.capacity)
-  const badge = trip.sample ? t(L.sampleBadge)
-    : full ? t(L.fullBadge)
-    : bookable ? t(L.openBadge)
-    : ['open', 'full'].includes(trip.status) ? (locale === 'zh' ? '已关闭预订' : 'Booking closed')
-    : trip.status === 'on_request' ? t(L.onRequestBadge)
-    : trip.status
+  const bookable = trip.status === 'open'
+  const requirements = trip.requirements ? tripRequirementLines(trip.requirements, locale) : []
+  const requirementNote = pick(locale, trip.requirementsTextEn, trip.requirementsTextZh)
+  const full = trip.status === 'full'
+  const badge = trip.sample ? t(L.sampleBadge) : t(publicStatusLabels[trip.status])
 
   return (
     <>
-      <section className="page-hero trips-hero">
+      <section className="page-hero trips-hero" data-locale-managed>
         <div className="hero-bg"></div>
         <div className="hero-content">
           <span className="trip-badge">{badge}</span>
@@ -119,7 +113,7 @@ export default function TripDetail({ trip }: { trip: TripDetailData }) {
         </div>
       </section>
 
-      <main className="ocean-journey">
+      <main className="ocean-journey" data-locale-managed>
         <section className="trips-section">
           <div className="container">
             <p className="section-lede">{pick(locale, trip.summaryEn, trip.summaryZh)}</p>
@@ -163,7 +157,10 @@ export default function TripDetail({ trip }: { trip: TripDetailData }) {
                 <h3>{trip.sample ? t(L.samplePlanning) : t(L.planning)}</h3>
                 <ul className="trip-rules">
                   <li><strong>{t(L.cancellation)}</strong> {pick(locale, trip.cancellationTextEn, trip.cancellationTextZh)}</li>
-                  <li><strong>{t(L.requirements)}</strong> {pick(locale, trip.requirementsTextEn, trip.requirementsTextZh)}</li>
+                  {(requirements.length > 0 || requirementNote) && <li><strong>{t(L.requirements)}</strong>
+                    {requirements.length > 0 && <ul>{requirements.map(line => <li key={line}>{line}</li>)}</ul>}
+                    {requirementNote && <span> {requirementNote}</span>}
+                  </li>}
                 </ul>
               </section>
             </div>

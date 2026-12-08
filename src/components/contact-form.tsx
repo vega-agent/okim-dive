@@ -1,14 +1,23 @@
 'use client'
 
-// M3: contact form wired to the submitInquiry server action (inquiries table).
-// Markup matches the M2 port verbatim; additions are the locale field, a status
-// message, and the success confirmation. New strings go through the site-i18n
-// dictionary like all other copy.
 import { useState } from 'react'
-import { submitInquiry } from '@/lib/contact-action'
+import { useRouter } from 'next/navigation'
+import { submitInquiry, type InquiryResult } from '@/lib/contact-action'
+import { courseOptions, type ContactTripOption } from '@/lib/contact-options'
+import { useLocale, pick } from '@/lib/use-locale'
 
-export default function ContactForm({initialInterest}: {initialInterest: string}) {
-  const [state, setState] = useState<'idle' | 'success' | 'error'>('idle')
+type ContactFormProps = {
+  initialInterest: string
+  trips: ContactTripOption[] | null
+  withdrawn: boolean
+}
+
+export default function ContactForm({ initialInterest, trips, withdrawn }: ContactFormProps) {
+  const router = useRouter()
+  const locale = useLocale()
+  const [interest, setInterest] = useState(initialInterest)
+  const [withdrawnInterest, setWithdrawnInterest] = useState('')
+  const [state, setState] = useState<'idle' | InquiryResult['status']>(withdrawn ? 'withdrawn' : 'idle')
   const [pending, setPending] = useState(false)
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -20,7 +29,16 @@ export default function ContactForm({initialInterest}: {initialInterest: string}
     try {
       const result = await submitInquiry(new FormData(form))
       setState(result.status)
-      if (result.status === 'success') form.reset()
+      if (result.status === 'success') {
+        form.reset()
+        setInterest('')
+      }
+      if (result.status === 'withdrawn') {
+        setWithdrawnInterest(interest)
+        setInterest('')
+        router.refresh()
+        form.querySelector('select')?.focus()
+      }
     } catch {
       // Transport failure (offline/server unreachable) — same recovery path.
       setState('error')
@@ -55,23 +73,31 @@ export default function ContactForm({initialInterest}: {initialInterest: string}
       </div>
       <div className="form-group">
         <label htmlFor="interest">What are you interested in? *</label>
-        <select id="interest" name="interest" required defaultValue={initialInterest}>
+        <select id="interest" name="interest" required value={interest} onChange={event => {
+          setInterest(event.target.value)
+          if (state === 'withdrawn') setState('idle')
+        }}>
           <option value="">Select an option</option>
           <optgroup label="Courses">
-            <option value="course-open-water">Open Water Diver</option>
-            <option value="course-advanced-open-water">Advanced Open Water</option>
-            <option value="course-scuba-refresher">Scuba Refresher</option>
-            <option value="course-other">Other course</option>
+            {courseOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </optgroup>
           <optgroup label="Trips">
-            <option value="trip-tioman-island">Tioman Island</option>
-            <option value="trip-sipadan-blue-current-week">Sipadan Blue Current Week</option>
-            <option value="trip-raja-ampat-reef-explorer">Raja Ampat Reef Explorer</option>
+            {trips?.filter(trip => trip.value !== withdrawnInterest).map(trip => (
+              <option data-locale-managed key={trip.value} value={trip.value}>
+                {pick(locale, trip.titleEn, trip.titleZh || null)}
+              </option>
+            ))}
             <option value="trip-other">Other trip</option>
           </optgroup>
           <option value="not-sure">Not sure yet</option>
           <option value="general-question">General question</option>
         </select>
+        {trips === null && (
+          <p role="status">We couldn’t load the trip list. Choose “Other trip” to tell us which trip you have in mind.</p>
+        )}
+        {state === 'withdrawn' && (
+          <p className="form-status form-status-error" role="alert">This trip is no longer listed. Please choose another option.</p>
+        )}
       </div>
       <div className="form-group">
         <label htmlFor="dates">Preferred Date or Dates</label>

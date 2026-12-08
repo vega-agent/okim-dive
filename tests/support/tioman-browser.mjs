@@ -22,6 +22,7 @@ function runConfig() {
 // module. Use the actual HTTP Drizzle driver for reads, including its array-mode
 // and raw date/timestamp semantics. All transactions and row locks run over TCP.
 const testAdapter = `
+import { headers } from 'next/headers'
 import { drizzle as http } from 'drizzle-orm/neon-http'
 import { drizzle as tcp } from 'drizzle-orm/neon-serverless'
 import { Pool, types } from '@neondatabase/serverless'
@@ -34,8 +35,11 @@ const rawTypes = {
     return types.getTypeParser(oid, 'text')
   }
 }
-const read = (text: string, values: unknown[], options: {arrayMode?:boolean}) =>
-  pool.query({ text, values, types:rawTypes, rowMode:options.arrayMode ? 'array' : undefined })
+const read = async (text: string, values: unknown[], options: {arrayMode?:boolean}) => {
+  if (text.includes('from "trips"') && (await headers()).get('x-test-catalogue-failure') === '1')
+    throw Error('Simulated catalogue read failure')
+  return pool.query({ text, values, types:rawTypes, rowMode:options.arrayMode ? 'array' : undefined })
+}
 export const db = http(read as never, {schema})
 export const transactionDb = tcp(pool,{schema})
 export {schema}

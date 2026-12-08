@@ -23,7 +23,7 @@ export default async function PortalPage() {
   if (!db) throw new Error('Database unavailable')
   const manageInvitations = Boolean(await registrationOwner())
   const [book, queue, ledger, customerRows, tripRows, settingRows, policyRows, messageRows, readRows, auditRows, tioman, guestMail, claims] = await Promise.all([
-    readPaymentBooks({ instructor: true }), db.select({id:inquiries.id,name:inquiries.name,email:inquiries.email,whatsapp:inquiries.whatsapp,preferredDates:inquiries.preferredDates,groupSize:inquiries.groupSize,interest:inquiries.interest,interestDetail:inquiries.interestDetail,message:inquiries.message,status:inquiries.status,tripId:inquiries.tripId}).from(inquiries), db.select().from(pointsLedger).orderBy(desc(pointsLedger.createdAt), desc(pointsLedger.id)),
+    readPaymentBooks({ instructor: true }), db.select({id:inquiries.id,name:inquiries.name,email:inquiries.email,whatsapp:inquiries.whatsapp,certification:inquiries.certification,preferredDates:inquiries.preferredDates,groupSize:inquiries.groupSize,interest:inquiries.interest,interestDetail:inquiries.interestDetail,message:inquiries.message,status:inquiries.status,tripId:inquiries.tripId}).from(inquiries), db.select().from(pointsLedger).orderBy(desc(pointsLedger.createdAt), desc(pointsLedger.id)),
     db.select({ id: customers.id, name: customers.name }).from(customers),
     db.select().from(trips),
     db.select().from(settings),
@@ -125,6 +125,7 @@ export default async function PortalPage() {
       return {
         id: t.id, slug: t.slug, salesMode:t.salesMode, status: t.status, published: t.published, sample: t.sample,
         titleEn: t.titleEn, titleZh: t.titleZh,
+        departureTimezone: t.departureTimezone,
         travelStart: t.travelStart?.toISOString() ?? null, travelEnd: t.travelEnd?.toISOString() ?? null,
         capacity: t.capacity, consumed: slotsConsumed(statuses), bookingCount: statuses.length,
         confirmedCount: tripBookings.filter(b => ['deposit_verified', 'confirmed', 'completed'].includes(b.status)).length,
@@ -135,6 +136,7 @@ export default async function PortalPage() {
     settings: {
       pointsRules: { earnRmPerPoint: readEarnRmPerPoint(pointsRules), redeemPointsPerRm: displayRedemptionPointsPerRm(redemptionRate), welcomeExpiryMonths: Number(pointsRules.welcomeExpiryMonths), expiryMonths: Number(pointsRules.expiryMonths), capPct: Number(pointsRules.capPct) },
       welcomePoints: { openWater: fixedAward('open_water'), advancedOpenWater: fixedAward('advanced_open_water') },
+      publicWhatsApp: String(settingValue('public_whatsapp')?.number ?? ''),
       defaultRmRate: Number(settingValue('default_rm_rate')?.value ?? 1),
       instructorEmails: Array.from(new Set([...envEmails, ...storedEmails])),
       paymentInstructions: {

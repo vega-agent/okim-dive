@@ -1,5 +1,6 @@
 // Shared footer — identical on every page (design audit 2026-11-19: the trips
 // page's historical © 2024 / alternate tagline variant was retired for consistency).
+import { socialLinks } from '@/lib/public-contact'
 import Link from 'next/link'
 
 export default function SiteFooter() {
@@ -32,9 +33,9 @@ export default function SiteFooter() {
           <div className="footer-section">
             <h3>Connect</h3>
             <div className="social-links">
-              <a href="https://www.instagram.com/okim_dive" className="social-link" target="_blank" rel="noreferrer">Instagram</a>
-              <a href="https://www.facebook.com/people/OKIM-Dive/61578882252925/" className="social-link" target="_blank" rel="noreferrer">Facebook</a>
-              <a href="https://xhslink.cn/m/9TfIoxN1yFp" className="social-link" target="_blank" rel="noreferrer">XiaoHongShu</a>
+              <a href={socialLinks.instagram} className="social-link" target="_blank" rel="noreferrer">Instagram</a>
+              <a href={socialLinks.facebook} className="social-link" target="_blank" rel="noreferrer">Facebook</a>
+              <a href={socialLinks.xiaohongshu} className="social-link" target="_blank" rel="noreferrer">XiaoHongShu</a>
             </div>
           </div>
         </div>

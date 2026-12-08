@@ -5,6 +5,8 @@
 // the unified audited SiteFooter (the pilot predates the M2 footer unification).
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { getHomeTiomanListing } from '@/lib/trips'
+import HomeTioman from '@/components/home-tioman'
 import SiteFooter from '@/components/site-footer'
 
 export const metadata: Metadata = {
@@ -12,7 +14,10 @@ export const metadata: Metadata = {
   description: 'Join us for a dive, a trip, or the next step in your own journey beneath the surface. Dive courses and trips with instructor Iris in Tioman, Malaysia.',
 }
 
-export default function HomePage() {
+export const dynamic = 'force-dynamic'
+
+export default async function HomePage() {
+  const tioman = await getHomeTiomanListing()
   return (
     <>
       <div className="home-pilot">
@@ -52,14 +57,7 @@ export default function HomePage() {
               </div>
             </section>
 
-            <section className="pilot-tioman" aria-labelledby="pilot-tioman-title">
-              <div className="pilot-reading">
-                <p className="pilot-availability">On request</p>
-                <h2 id="pilot-tioman-title">Tioman Island</h2>
-                <p>Already certified? Come back to the water around Tioman. Share your preferred dates and dive interests; we will confirm availability and equipment needs together.</p>
-                <Link className="pilot-text-link" href="/trips">Explore Tioman diving <span aria-hidden="true">↗</span></Link>
-              </div>
-            </section>
+            {tioman && <HomeTioman listing={tioman} />}
 
             <section className="pilot-enquiry" aria-labelledby="pilot-enquiry-title">
               <h2 id="pilot-enquiry-title">Where would you like to go next?</h2>

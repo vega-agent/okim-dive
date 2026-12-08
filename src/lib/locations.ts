@@ -61,3 +61,26 @@ export function matchSite(name: string | null | undefined): SiteInfo | null {
   if (!n) return null
   return SITES.find(s => s.match.some(m => n.includes(m))) ?? null
 }
+type StoredTripLocation = {
+  locationKey: string
+  diveSiteEn: string | null
+  diveSiteZh: string | null
+  departureTimezone: string
+  airportEn: string | null
+  airportZh: string | null
+  jettyEn: string | null
+  jettyZh: string | null
+}
+
+export function tripLocationFacts(trip: StoredTripLocation, country: CountryKey, siteEn: string, siteZh: string) {
+  const sameCountry = country === trip.locationKey
+  const sameSite = sameCountry && siteEn.trim() === (trip.diveSiteEn ?? '').trim() && siteZh.trim() === (trip.diveSiteZh ?? '').trim()
+  const transport = sameSite ? trip : (matchSite(siteEn) ?? matchSite(siteZh))
+  return {
+    departureTimezone: sameCountry ? trip.departureTimezone : COUNTRIES[country].timezone,
+    airportEn: transport?.airportEn ?? null,
+    airportZh: transport?.airportZh ?? null,
+    jettyEn: transport?.jettyEn ?? null,
+    jettyZh: transport?.jettyZh ?? null,
+  }
+}

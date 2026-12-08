@@ -1,89 +1,59 @@
-/**
- * M3: trips read path — Postgres is the source of truth (MVP-SPEC §2, one record book).
- * Server-only: imported by server components/actions, never by client code
- * (client components import the Trip type only, which is erased at compile time).
- *
- * Rendering uses the EN columns; the M2 site-i18n runtime translates the DOM via
- * the same dictionary used to seed the CN columns, so EN/CN output is unchanged.
- * Outside Vercel Production, seed JSON supports local and preview browsing without a database.
- */
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { unstable_noStore as noStore } from 'next/cache'
-import {tripEnquiryHref} from './trip-sales'
-import { and, asc, eq, ne } from 'drizzle-orm'
+import { and, eq, notInArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { trips } from '@/db/schema'
-
-export type Trip = {
-  id: string
-  enquiryHref?: string
-  detailHref?: string
-  title: string
-  location: string
-  status: string
-  summary: string
-  travelDates: string
-  duration: string
-  difficulty: string
-  groupSize: string
-  cost?: { amount?: string; basis?: string }
-  bookingRules?: { deposit?: string; balanceDue?: string; cancellation?: string; requirements?: string }
-  highlights?: string[]
-  itinerary?: string[]
-  included?: string[]
-  additionalCosts?: string[]
-  notes?: string
-  inquiryLabel?: string
-}
+import { publicTripFilter } from './public-trip-filter'
+import { readPublishedTripOffers } from './trip-offer'
+import { tripRequirementLines } from './trip-requirements'
+import { isScheduledDeparture, tiomanEnquirySlug, tripEnquiryHref } from './trip-sales'
 
 type TripRow = typeof trips.$inferSelect
 
-// Badge labels match the seed JSON status strings (dictionary-translated in CN).
-const STATUS_LABELS: Record<string, string> = {
-  draft: 'Planned',
-  open: 'Open',
-  on_request: 'On request',
-  full: 'Full',
-  departed: 'Departed',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-}
-
-function rowToTrip(row: TripRow): Trip {
-  const status = row.salesMode === 'on_demand' ? 'on_request' : row.status
+function catalogueCopy(row: TripRow, language: 'En' | 'Zh') {
   return {
-    id: row.slug,
-    enquiryHref: tripEnquiryHref(row),
-    detailHref: status === 'open' || status === 'full' ? '/trips/' + encodeURIComponent(row.slug) : undefined,
-    title: row.titleEn,
-    location: row.locationEn ?? '',
-    status: row.sample && row.salesMode !== 'on_demand' ? 'Sample trip' : (STATUS_LABELS[status] ?? status),
-    summary: row.summaryEn ?? '',
-    travelDates: row.travelDatesEn ?? '',
-    duration: row.durationEn ?? '',
-    difficulty: row.difficultyEn ?? '',
-    groupSize: row.groupSizeEn ?? '',
-    cost: { amount: row.costDisplayEn ?? undefined, basis: row.costBasisEn ?? undefined },
-    bookingRules: {
-      deposit: row.depositTextEn ?? undefined,
-      balanceDue: row.balanceTextEn ?? undefined,
-      cancellation: row.cancellationTextEn ?? undefined,
-      requirements: row.requirementsTextEn ?? undefined,
-    },
-    highlights: row.highlightsEn ?? undefined,
-    itinerary: row.itineraryEn ?? undefined,
-    included: row.includedEn ?? undefined,
-    additionalCosts: row.additionalCostsEn ?? undefined,
-    notes: row.notesEn ?? undefined,
-    inquiryLabel: row.inquiryLabelEn ?? undefined,
+    title: row[`title${language}`] || row.titleEn,
+    location: row[`location${language}`],
+    summary: row[`summary${language}`],
+    travelDates: row[`travelDates${language}`],
+    duration: row[`duration${language}`],
+    difficulty: row[`difficulty${language}`],
+    groupSize: row[`groupSize${language}`],
+    cost: row[`costDisplay${language}`],
+    costBasis: row[`costBasis${language}`],
+    deposit: row[`depositText${language}`],
+    balance: row[`balanceText${language}`],
+    cancellation: row[`cancellationText${language}`],
+    requirements: row[`requirementsText${language}`],
+    requirementLines: isScheduledDeparture(row) ? tripRequirementLines(row, language === 'En' ? 'en' : 'zh') : [],
+    highlights: row[`highlights${language}`],
+    itinerary: row[`itinerary${language}`],
+    included: row[`included${language}`],
+    additionalCosts: row[`additionalCosts${language}`],
+    notes: row[`notes${language}`],
+    inquiryLabel: row[`inquiryLabel${language}`],
   }
 }
 
-async function fromDb(): Promise<Trip[] | null> {
+function rowToTrip({ trip: row, status }: Awaited<ReturnType<typeof readPublishedTripOffers>>[number]) {
+  return {
+    id: row.id,
+    slug: row.slug,
+    enquiryHref: tripEnquiryHref(row),
+    detailHref: isScheduledDeparture(row) && (row.status === 'open' || row.status === 'full') ? '/trips/' + encodeURIComponent(row.slug) : undefined,
+    status,
+    sample: row.sample && row.salesMode !== 'on_demand',
+    en: catalogueCopy(row, 'En'),
+    zh: catalogueCopy(row, 'Zh'),
+  }
+}
+
+export type Trip = ReturnType<typeof rowToTrip>
+
+export async function getTrips(): Promise<Trip[] | null> {
+  noStore()
   if (!db) return null
   try {
-    const rows = await db.select().from(trips).where(and(eq(trips.published, true),ne(trips.salesMode,'historical_demo'))).orderBy(asc(trips.sortOrder))
+    const rows = await readPublishedTripOffers()
     return rows.map(rowToTrip)
   } catch {
     console.error('[trips] Catalogue database read failed.')
@@ -91,24 +61,17 @@ async function fromDb(): Promise<Trip[] | null> {
   }
 }
 
-// Fallback only: same files the seed imports, in site order (Tioman featured first).
-const JSON_FILES = ['tioman-on-request.json', 'sipadan-sample.json', 'raja-ampat-sample.json']
-function fromJson(): Trip[] {
-  try {
-    return JSON_FILES.map(file => {
-      const trip = JSON.parse(readFileSync(join(process.cwd(), 'data/trips', file), 'utf8')) as Trip
-      return {...trip, enquiryHref: tripEnquiryHref({slug:trip.id, locationEn:trip.location,
-        salesMode:file==='tioman-on-request.json' ? 'on_demand' : 'scheduled'})}
-    })
-  } catch (error) {
-    console.error('[trips] JSON fallback failed.', error)
-    return []
-  }
-}
-
-export async function getTrips(): Promise<Trip[]> {
-  // Next 14.2 cached stale /trips renders when test fixtures mutated trips
-  // mid-run; opt out of every cache layer (same pattern as policies.ts).
+export async function getHomeTiomanListing() {
   noStore()
-  return (await fromDb()) ?? (process.env.VERCEL_ENV === 'production' ? [] : fromJson())
+  if (!db) return null
+  try {
+    const [row] = await db.select({ titleEn: trips.titleEn, titleZh: trips.titleZh,
+      summaryEn: trips.summaryEn, summaryZh: trips.summaryZh }).from(trips)
+      .where(and(publicTripFilter(), eq(trips.slug, tiomanEnquirySlug), eq(trips.salesMode, 'on_demand'),
+        notInArray(trips.status, ['cancelled', 'departed', 'completed']))).limit(1)
+    return row ?? null
+  } catch {
+    console.error('[home] Tioman listing could not be loaded.')
+    return null
+  }
 }

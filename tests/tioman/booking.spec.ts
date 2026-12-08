@@ -11,22 +11,29 @@ for (const locale of ['en', 'zh'])
       const t = (en: string, zh: string) => (locale === 'en' ? en : zh)
       try {
         await pool.query(
-          `insert into inquiries(id,name,email,interest,interest_detail,preferred_dates,whatsapp,group_size,message)
-        values($1,'Shore organiser','shore@example.com','course','course-open-water','Early June','+60123456789',1,'Looking for a class')`,
+          `insert into inquiries(id,name,email,interest,interest_detail,preferred_dates,whatsapp,group_size,certification,message)
+        values($1,'Shore organiser','shore@example.com','course','course-open-water','Early June','+60123456789',1,'PADI AOW','Looking for a class')`,
           [id]
         )
         await pool.query(
-          `insert into trips(id,slug,title_en,title_zh,price_amount,deposit_value,status,travel_start,travel_end)
-        values($1,$1,'Trip','行程',300,150,'open','2096-06-10','2096-06-13')`,
+          `insert into trips(id,slug,title_en,title_zh,price_amount,deposit_value,status,travel_start,travel_end,departure_timezone)
+        values($1,$1,'Trip','行程',300,150,'open','2096-06-09T16:30:00Z','2096-06-13','Asia/Kuala_Lumpur')`,
           [id]
         )
         await page.setViewportSize({ width, height: 844 })
         await page.goto('/portal')
         if (locale === 'zh') await page.locator('[data-lang-toggle]').click()
+        await page.locator('#portal-tab-trips').click()
+        await expect(page.locator('#trip-' + id + ' .portal-trip-facts').first()).toContainText(
+          new Date('2096-06-10T00:30:00+08:00').toLocaleDateString(locale === 'en' ? 'en-GB' : 'zh-CN',
+            { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kuala_Lumpur' }))
+        await page.locator('#portal-tab-actions').click()
         const inbox = page.locator('#inquiries')
+        await expect(inbox).toContainText('PADI AOW')
         await expect(inbox).toContainText('Early June')
         await inbox.getByRole('button', { name: t('Create booking', '建立预订'), exact: true }).click()
         const dialog = page.getByRole('dialog', { name: t('New Tioman booking', '新增刁曼岛预订') })
+        await expect(dialog).toContainText('PADI AOW')
         await expect(dialog.locator('[name=organiserEmail]')).toHaveValue('shore@example.com')
         await expect(dialog.locator('[name=startDay]')).toHaveValue('')
         await dialog.locator('[name=startDay]').fill('2096-06-11')

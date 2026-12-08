@@ -83,7 +83,7 @@ const declarationLabels: Record<string, [string, string]> = {
   levelOther: ['Other level', '其他级别'],
   loggedDives: ['Logged dives', '累计潜水次数'],
   insurance: ['Insurance', '保险'],
-  medical: ['Medical conditions', '健康状况'],
+  medical: ['Medical declaration', '健康自我申报'],
   emergencyName: ['Emergency contact', '紧急联系人'],
   emergencyPhone: ['Emergency phone', '紧急联系电话'],
   dob: ['Date of birth', '出生日期'],
@@ -319,7 +319,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
             <p>{t('Mark each diver who participated. Confirming individual completion awards points once on their net verified payments.', '请逐一确认实际参加的潜水员。确认个人完成后，系统会按已核实的净付款一次性发放积分。')}</p>
           </CardHelp>}>
           {completionTrips.map(({ trip, divers }) => <section key={trip.id} className="portal-completion-group">
-            <h3>{t(trip.titleEn, trip.titleZh)} <span className="portal-completion-meta">{date(trip.travelStart!)} – {date(trip.travelEnd!)} · {trip.completedCount}/{trip.bookingCount} {t('completed', '已完成')}</span></h3>
+            <h3>{t(trip.titleEn, trip.titleZh)} <span className="portal-completion-meta">{date(trip.travelStart!, trip.departureTimezone)} – {date(trip.travelEnd!, trip.departureTimezone)} · {trip.completedCount}/{trip.bookingCount} {t('completed', '已完成')}</span></h3>
             {divers.map(b => <div key={b.id} className="portal-completion-row">
               <span>{b.customerName} · {b.id}</span>
               <button type="button" className="btn btn-secondary btn-compact" disabled={b.summary?.outstandingMinor!==0||!!b.pendingChange} onClick={() => setDialog({ kind: 'complete', booking: b })}>{b.pendingChange?t('Date decision pending','待确认改期'):b.summary?.outstandingMinor ? t('Unpaid','待付')+' '+money(b.currency,String(b.summary.outstandingMinor/100)):t('Mark completed','标记完成')}</button>
@@ -393,7 +393,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
           <p>{t('Two tools for the moments outside the one-click flow. Trip completion lives in Actions and on each trip card.', '两个工具，用于一键流程之外的节点。行程完成标记在「待办事项」及各行程卡片中。')}</p>
           <ol>
             <li>{t('External refund: after you have completed the refund in the bank, record it here against the original payment. Points earned on it are reversed proportionally.', '外部退款：在银行完成退款后，在此对应原付款记录。该付款累积的积分会按比例冲正。')}</li>
-            <li>{t('Apply available points before the first payment on a scheduled overseas trip. The discount reduces the final payment, up to 20% of the trip price.', '海外定期行程可在首笔付款前使用可用积分抵扣尾款，最高抵扣行程价格的 20%。')}</li>
+            <li>{t(`Apply available points before the first payment on a scheduled overseas trip. The discount reduces the final payment, up to ${data.settings.pointsRules.capPct}% of the trip price.`, `海外定期行程可在首笔付款前使用可用积分抵扣尾款，最高抵扣行程价格的 ${data.settings.pointsRules.capPct}%。`)}</li>
           </ol>
         </CardHelp>}>
         <div className="portal-money-actions">
@@ -469,7 +469,9 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
         locale={locale} close={closeDialog} onPending={setPaymentSaving} />}
       {dialog?.kind === 'declarations' && <div>
         {dialogContext(dialog.booking)}
-        <dl className="portal-declarations-grid">{Object.entries(dialog.booking.declarations).map(([k, v]) => <div key={k}><dt>{declarationLabels[k] ? t(declarationLabels[k][0], declarationLabels[k][1]) : k}</dt><dd>{declarationValue(v)}</dd></div>)}</dl>
+        <dl className="portal-declarations-grid">{Object.entries(dialog.booking.declarations).map(([k, v]) => <div key={k}><dt>{k === 'medical' && typeof v === 'boolean'
+          ? t('Agreed to complete a medical self-declaration', '已同意填写健康自我申报')
+          : declarationLabels[k] ? t(declarationLabels[k][0], declarationLabels[k][1]) : k}</dt><dd>{declarationValue(v)}</dd></div>)}</dl>
         <p className="portal-fineprint">{t('Self-declared by the diver under the truthfulness disclaimer — true, complete and accurate at registration; the diver must tell Iris immediately on change.', '由潜水员按真实性声明自行申报——登记时真实、完整、准确；如有变更须立即告知 Iris。')}</p>
       </div>}
       {dialog?.kind === 'equipment' && <div>

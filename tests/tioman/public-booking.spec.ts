@@ -12,10 +12,21 @@ for (const locale of ['en','zh']) for (const width of [390,1280]) {
         values ('TRP-001','tioman-on-request','on_demand','Tioman Island Diving','刁曼岛潜水',0,0,'full',true,'Plan a Tioman dive')`)
       insertedListing = true
       await page.setViewportSize({width,height:844})
-      await page.goto('/courses')
+      await page.goto('/')
       if (locale==='zh') await page.locator('[data-lang-toggle]').click()
+      await expect(page.locator('.pilot-tioman h2')).toHaveText(locale==='en'?'Tioman Island Diving':'刁曼岛潜水')
+      await expect(page.locator('.pilot-availability')).toHaveText(locale==='en'?'On request':'按需安排')
+      await pool.query("update trips set published=false where id='TRP-001'")
+      await page.reload()
+      await expect(page.locator('.pilot-tioman')).toHaveCount(0)
+      await pool.query("update trips set published=true where id='TRP-001'")
+      await page.goto('/courses')
       if (locale==='en') expect(await page.locator('main').innerText()).not.toMatch(/[\u3400-\u9fff]/)
       else await expect(page.locator('.course-card a').first()).toContainText(/[\u3400-\u9fff]/)
+      const refresher = page.locator('.course-card').nth(2)
+      await refresher.locator('summary').click()
+      await expect(refresher).toContainText(locale === 'en' ? 'Dive equipment rental costs extra' : '潜水装备租赁需另付费')
+      await expect(page.locator('.course-pricing').first().locator('strong').first()).toHaveText(locale === 'en' ? 'From RM 1,400' : 'RM 1,400 起')
       const choices = ['course-open-water','course-advanced-open-water','course-scuba-refresher','course-other']
       for (let index=0; index<choices.length; index++) {
         const choice = choices[index]
@@ -124,7 +135,8 @@ test('legacy checkout is closed, its receipt survives and an ordinary departure 
     await page.locator('#b-emergency-name').fill('Emergency contact')
     await page.locator('#b-emergency-phone').fill('12345678')
     await page.locator('#b-dob').fill('1990-01-01')
-    for (const key of ['insurance','medical','accept_policy','accept_deposits']) await page.locator('[name='+key+']').check()
+    await expect(page.locator('[name=insurance]')).toHaveCount(0)
+    for (const key of ['medical','accept_policy','accept_deposits']) await page.locator('[name='+key+']').check()
     // A fully valid booking form can outlive its offer. Recheck inside the reservation transaction.
     await tx.query("update trips set sales_mode='historical_demo' where id=$1",[id])
     const reserve = page.locator('.booking-card button[type=submit]')
@@ -140,6 +152,8 @@ test('legacy checkout is closed, its receipt survives and an ordinary departure 
     expect(booked[0]).toMatchObject({currency:'SGD',original_price_amount:'1200.00'})
     await myOkim.click()
     await expect(page.locator('#my-panel-upcoming')).toContainText(booked[0].id)
+    const memberBooking = page.locator('.my-booking-group').filter({hasText:booked[0].id})
+    await expect(memberBooking.getByText('Contact Iris for the receiving account details before transferring.',{exact:true})).toBeVisible()
   } finally {
     await tx.query('rollback')
     try {

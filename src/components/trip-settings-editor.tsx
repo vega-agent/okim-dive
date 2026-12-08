@@ -2,10 +2,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocale } from '@/lib/use-locale'
 import { updateTripSettings, setLaunchState, deleteDraft } from '@/lib/trip-actions'
+import { certificationName, certificationLabel } from '@/lib/trip-requirements'
 import { CERT_OPTIONS, publishBlockers, type SerializedTrip } from '@/lib/trip-display'
 import { isScheduledDeparture } from '@/lib/trip-sales'
 import { localCalendarDate } from '@/lib/payment-schedule'
-import { COUNTRIES, COUNTRY_KEYS, matchSite, type CountryKey } from '@/lib/locations'
+import { COUNTRIES, COUNTRY_KEYS, tripLocationFacts, type CountryKey } from '@/lib/locations'
 import TripEditorNav from '@/components/trip-editor-nav'
 import CardHelp from '@/components/portal-card-help'
 import PortalDialog from '@/components/portal-dialog'
@@ -16,14 +17,17 @@ import IconAction, { icons } from '@/components/icon-action'
 export default function TripSettingsEditor({ trip, consumed, bookingCount, deposits }: { trip: SerializedTrip; consumed: number; bookingCount: number; deposits: { amount: string; dueDate: string | null }[] }) {
   const locale = useLocale()
   const t = (en: string, zh: string) => locale === 'zh' ? zh : en
+  const cert = certificationName(trip.reqCertLevel ?? '')
+  const certOptions: readonly string[] = CERT_OPTIONS
+  const displayedCerts = cert && !certOptions.includes(cert) ? [...certOptions, cert] : certOptions
   const [currency, setCurrency] = useState(trip.currency)
   const titleEnRef = useRef<HTMLInputElement>(null)
   const titleZhRef = useRef<HTMLInputElement>(null)
   const [countryKey, setCountryKey] = useState<CountryKey>((trip.locationKey as CountryKey) in COUNTRIES ? trip.locationKey as CountryKey : 'malaysia')
   const loc = COUNTRIES[countryKey]
   const [diveSite, setDiveSite] = useState(trip.diveSiteEn ?? '')
-  const diveSiteZhRef = useRef<HTMLInputElement>(null)
-  const site = matchSite(diveSite)
+  const [diveSiteZh, setDiveSiteZh] = useState(trip.diveSiteZh ?? '')
+  const site = tripLocationFacts(trip, countryKey, diveSite, diveSiteZh)
   const tzOffset = (tz: string) => {
     try { return new Intl.DateTimeFormat('en', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName')?.value ?? '' } catch { return '' }
   }
@@ -138,20 +142,20 @@ export default function TripSettingsEditor({ trip, consumed, bookingCount, depos
           <div className={`translate-field${fSiteEn.cls}`} data-tip={fSiteEn.tip}>
             <label htmlFor="dive-site-en"><span>{t('Dive site (English)', '潜点（英文）')}{fSiteEn.tip && <span className="blocker-dot" aria-hidden="true" />}</span></label>
             <input id="dive-site-en" name="diveSiteEn" value={diveSite} onChange={e => setDiveSite(e.target.value)} maxLength={200} disabled={cancelled} placeholder={t('e.g. Sipadan', '例如：Sipadan')} />
-            <TranslateButton from="zh" to="en" getTexts={() => [diveSiteZhRef.current?.value ?? '']} onResults={([v]) => { if (v) setDiveSite(v) }} />
+            <TranslateButton from="zh" to="en" getTexts={() => [diveSiteZh]} onResults={([v]) => { if (v) setDiveSite(v) }} />
           </div>
           <div className={`translate-field${fSiteZh.cls}`} data-tip={fSiteZh.tip}>
             <label htmlFor="dive-site-zh"><span>{t('Dive site (Chinese)', '潜点（中文）')}{fSiteZh.tip && <span className="blocker-dot" aria-hidden="true" />}</span></label>
-            <input id="dive-site-zh" name="diveSiteZh" ref={diveSiteZhRef} defaultValue={trip.diveSiteZh ?? ''} maxLength={200} disabled={cancelled} placeholder={t('Chinese dive site name', '例如：西巴丹')} />
-            <TranslateButton from="en" to="zh" getTexts={() => [diveSite]} onResults={([v]) => { if (v && diveSiteZhRef.current) diveSiteZhRef.current.value = v }} />
+            <input id="dive-site-zh" name="diveSiteZh" value={diveSiteZh} onChange={e => setDiveSiteZh(e.target.value)} maxLength={200} disabled={cancelled} placeholder={t('Chinese dive site name', '例如：西巴丹')} />
+            <TranslateButton from="en" to="zh" getTexts={() => [diveSite]} onResults={([v]) => { if (v) setDiveSiteZh(v) }} />
           </div>
           <dl className="location-facts span-2">
             <div><dt>{t('Local currency', '当地货币')}</dt><dd>{loc.localCurrency}</dd></div>
-            <div><dt>{t('Timezone', '时区')}</dt><dd>{loc.timezone} ({tzOffset(loc.timezone)})</dd></div>
-            <div><dt>{t('Nearest airport', '最近机场')}</dt><dd>{site ? t(site.airportEn, site.airportZh) : '—'}</dd></div>
-            <div><dt>{t('Jetty & transfer', '码头与接驳')}</dt><dd>{site ? t(site.jettyEn, site.jettyZh) : '—'}</dd></div>
+            <div><dt>{t('Timezone', '时区')}</dt><dd>{site.departureTimezone} ({tzOffset(site.departureTimezone)})</dd></div>
+            <div><dt>{t('Nearest airport', '最近机场')}</dt><dd>{t(site.airportEn || '—', site.airportZh || '—')}</dd></div>
+            <div><dt>{t('Jetty & transfer', '码头与接驳')}</dt><dd>{t(site.jettyEn || '—', site.jettyZh || '—')}</dd></div>
           </dl>
-          {!site && diveSite.trim() !== '' && <p className="portal-hint span-2">{t('Airport and jetty info display automatically for known sites; new sites are added to the reference list.', '已知潜点会自动显示机场与码头信息；新潜点需加入参考清单。')}</p>}
+          {!site.airportEn && !site.jettyEn && diveSite.trim() !== '' && <p className="portal-hint span-2">{t('Airport and jetty info display automatically for known sites; new sites are added to the reference list.', '已知潜点会自动显示机场与码头信息；新潜点需加入参考清单。')}</p>}
         </div>
       </section>
 
@@ -202,14 +206,14 @@ export default function TripSettingsEditor({ trip, consumed, bookingCount, depos
         <div className="portal-card-head">
           <h2>{t('Requirements', '参加要求')}</h2>
           <CardHelp id="requirements-help" label={t('Help: requirements', '帮助：参加要求')}>
-            <p>{t('Iris sets requirements; suitability is always her decision, never the software’s. These feed the booking declarations.', '要求由 Iris 设定；适宜性始终由她判断，软件不作决定。这些要求会用于预订申报。')}</p>
+            <p>{t('Divers see these requirements before booking. They declare their certification and experience. Selecting insurance or medical declaration adds a required checkbox at checkout.', '潜水员预订前可查看这些要求，并自行申报证书级别与潜水经验。勾选保险或健康申报后，潜水员须在预订时确认该项。')}</p>
           </CardHelp>
         </div>
         <div className="booking-form portal-form">
           <label>{t('Minimum certification', '最低证书级别')}
-            <select name="reqCertLevel" defaultValue={trip.reqCertLevel ?? ''} disabled={cancelled}>
+            <select name="reqCertLevel" defaultValue={cert} disabled={cancelled}>
               <option value="">{t('Any / no minimum', '不限')}</option>
-              {CERT_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+              {displayedCerts.map(c => <option key={c} value={c}>{certificationLabel(c, locale)}</option>)}
             </select>
           </label>
           <label>{t('Minimum logged dives', '最低潜水次数')}<input name="reqMinDives" type="number" min="0" step="1" defaultValue={trip.reqMinDives ?? ''} disabled={cancelled} placeholder={t('No minimum', '不限')} /></label>

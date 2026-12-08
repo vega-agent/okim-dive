@@ -147,6 +147,7 @@ Portal policy edits continue to create new versions. The owner-authorized seed u
 
 - Each trip defines requirements (Iris-set): certification level, minimum logged dives, dive/travel insurance, medical self-declaration, emergency contact / next of kin.
 - At booking, the diver declares these and provides emergency contact details. Declarations are stored against the booking.
+- Scheduled checkout shows the saved minimum certification and logged dives, and asks for insurance and medical acknowledgments when required by that trip. The medical checkbox records agreement to complete a declaration.
 - **Self-declaration model (supersedes the approval gate, M5 rebuild 2026-11-22):** the diver declares requirements truthfully at booking; no software approval step. Iris's only rejection path is **Withdraw** (paid → refund path, unpaid → cancelled). `eligibility_status` remains for legacy rows only.
 - Iris records the cancellation reason and the related refund against the original payment. Decision #50 defines which amounts are refundable. Section 7 covers earned-point reversals and points restoration on qualifying cancellations.
 - **Iris — not the AI — makes all dive-suitability and safety decisions.** The AI briefing workflow (§15) drafts text from instructor-approved details only; it never assesses suitability.
@@ -289,7 +290,7 @@ Per the repo content gate, none of these are published as fact until confirmed:
 5. RM conversion rates per trip (and how often Iris updates them).
 6. Confirm launch rates and bilingual policy wording before publication. Section 7 and decisions #52–55 describe guest claims, original award validity and points restoration on qualifying cancellations.
 7. Iris's receiving bank/PayNow details (entered in portal settings at runtime, never in repo).
-8. Contact details: WhatsApp number, email, response-time expectations.
+8. Contact email and response-time expectations. The public WhatsApp number was confirmed on 8 December 2026 and is managed in Portal Settings.
 9. Terms/waiver and privacy policy text (legal review advisable for production).
 10. Verified photography for gallery/trips (no generated art labelled as real).
 11. Minimum participants to run each trip.

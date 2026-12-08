@@ -111,6 +111,7 @@ export function InquiryFacts({ inquiry: i, locale }: { inquiry: PortalInquiry; l
             .join(' · ')}
         </span>
       )}
+      {i.certification && <span className="portal-row-sub">{t('Certification level', '认证级别')} · {i.certification}</span>}
       <span className="portal-row-sub">{i.message}</span>
     </>
   )
@@ -660,6 +661,7 @@ function EditorForm({
               {t('Website enquiry', '网站咨询')} · {source.name}
               {source.preferredDates && ' · ' + t('Requested dates', '意向日期') + ' ' + source.preferredDates}
               {source.groupSize && ' · ' + t('Group size', '人数') + ' ' + source.groupSize}
+              {source.certification && ' · ' + t('Certification level', '认证级别') + ' ' + source.certification}
             </p>
           ) : (
             <label>

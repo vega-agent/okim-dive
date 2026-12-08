@@ -28,7 +28,6 @@ test('the complete Home invitation remains usable without JavaScript', async ({ 
   const page = await context.newPage();
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Learn with care. Explore with wonder.' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Tioman Island' })).toContainText('On request');
 
   const hero = page.locator('.pilot-hero');
   for (const name of ['Explore Courses', 'View Trips']) {

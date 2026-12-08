@@ -477,8 +477,7 @@ Object.assign(translations, {
   // About
   "Lessons are conducted in Mandarin.": "课程以普通话授课。",
   // Courses — package pricing labels
-  "From RM 1,400": "RM 1,400 起",
-  "From RM 1,250": "RM 1,250 起",
+  "Dive equipment rental costs extra": "潜水装备租赁需另付费",
   "View package details": "查看配套详情",
   "Package pricing": "配套价格",
   "1:4 or 1:3": "1:4 或 1:3",
@@ -543,6 +542,8 @@ Object.assign(translations, {
   "Thank you. Your enquiry has been received — we will reply by email.": "谢谢你的咨询。我们已收到你的信息，会通过电子邮件回复你。",
   "Send another enquiry": "再发送一条咨询",
   "Sending…": "发送中…",
+  "We couldn’t load the trip list. Choose “Other trip” to tell us which trip you have in mind.": "暂时无法加载行程列表。请选择“其他行程”，并在留言中告诉我们您想了解的行程。",
+  "This trip is no longer listed. Please choose another option.": "此行程已下架，请重新选择。",
   "Your enquiry could not be sent. Please try again, or contact us directly.": "咨询未能发送。请重试，或直接联系我们。",
   // Home pilot (UI-Refactor, approved 2026-11-19). Vega's pilot CN copy, unchanged.
   // These strings only render on the home route; no collisions with other pages.

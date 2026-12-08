@@ -20,7 +20,17 @@ export function isScheduledDeparture(trip: TripSite & { salesMode: SalesMode }) 
   return trip.salesMode === 'scheduled' && !isTiomanSite(trip)
 }
 
-export function tripEnquiryHref(trip: TripSite & { slug: string; salesMode: SalesMode }) {
-  return (trip.salesMode === 'on_demand' && trip.slug === 'tioman-on-request') || isTiomanSite(trip)
-    ? '/contact?interest=trip-tioman-island' : '/contact'
+export const tiomanEnquiryInterest = 'trip-tioman-island'
+export const tiomanEnquirySlug = 'tioman-on-request'
+
+type EnquiryTrip = { id: string; slug: string; salesMode: SalesMode }
+
+export function tripInterestValue(trip: EnquiryTrip) {
+  return trip.slug === tiomanEnquirySlug && trip.salesMode === 'on_demand'
+    ? tiomanEnquiryInterest
+    : 'trip:' + trip.id
+}
+
+export function tripEnquiryHref(trip: EnquiryTrip) {
+  return '/contact?interest=' + encodeURIComponent(tripInterestValue(trip))
 }

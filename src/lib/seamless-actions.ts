@@ -1,13 +1,13 @@
 'use server'
 
-import { db, transactionDb } from '@/db'
+import { transactionDb } from '@/db'
 import { auditLog, inquiries, trips } from '@/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { randomUUID } from 'crypto'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { hasPendingDateDecision, lockActiveTripBookings } from './booking-lifecycle'
-import { isScheduledDeparture } from './trip-sales'
+import { readPublishedTripOffers } from './trip-offer'
 import { lockInstructorCalendar } from './instructor-availability'
 import { readLockedPaymentFacts } from './payment-queries'
 import { requireInstructor } from './portal-actions'
@@ -47,19 +47,27 @@ export async function registerInterest(form: FormData) {
   const tripId = text('tripId', 100)
   const consent = form.get('consent') === 'on'
   const locale = form.get('locale') === 'zh' ? 'zh' : 'en'
-  if (!db) redirect('/trips?interest=error')
-  const [trip] = await db.select().from(trips).where(and(eq(trips.id, tripId), eq(trips.published, true))).limit(1)
-  if (!trip || !isScheduledDeparture(trip) || name.length < 2 || !EMAIL_RE.test(email) || !consent) redirect(`/trips/${trip?.slug ?? ''}?interest=error`)
+  if (!transactionDb) redirect('/trips?interest=error')
+  let slug = ''
+  let recorded = false
   try {
-    await db.insert(inquiries).values({
-      id: randomUUID(), name, email, interest: 'trip', interestDetail: 'waitlist',
-      tripId, message: locale === 'zh' ? '候补登记——行程已满，希望有空位时获通知。' : 'Waitlist interest — trip full, would like a slot if one opens.',
-      whatsapp: text('whatsapp', 40) || null, locale, consentAt: new Date(),
+    recorded = await transactionDb.transaction(async tx => {
+      const [trip] = await tx.select({ slug: trips.slug }).from(trips).where(and(eq(trips.id, tripId), eq(trips.published, true))).for('update')
+      if (!trip) return false
+      slug = trip.slug
+      if (name.length < 2 || !EMAIL_RE.test(email) || !consent) return false
+      const [offer] = await readPublishedTripOffers(slug, tx)
+      if (offer?.status !== 'full') return false
+      await tx.insert(inquiries).values({
+        id: randomUUID(), name, email, interest: 'trip', interestDetail: 'waitlist',
+        tripId, message: locale === 'zh' ? '候补登记——行程已满，希望有空位时获通知。' : 'Waitlist interest — trip full, would like a slot if one opens.',
+        whatsapp: text('whatsapp', 40) || null, locale, consentAt: new Date(),
+      })
+      await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: null, action: 'interest_registered', entity: 'trip', entityId: tripId, meta: { email } })
+      return true
     })
-    await db.insert(auditLog).values({ id: randomUUID(), actorUserId: null, action: 'interest_registered', entity: 'trip', entityId: tripId, meta: { email } })
-  } catch (error) {
-    console.error('[interest] insert failed.', error)
-    redirect(`/trips/${trip.slug}?interest=error`)
+  } catch {
+    console.error('[interest] Registration failed.')
   }
-  redirect(`/trips/${trip.slug}?interest=registered`)
+  redirect((slug ? '/trips/' + encodeURIComponent(slug) : '/trips') + '?interest=' + (recorded ? 'registered' : 'error'))
 }

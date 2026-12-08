@@ -1,120 +1,113 @@
 'use client'
 
-// M3: trip data comes from Postgres via the server component (src/lib/trips.ts,
-// JSON fallback there). Cards render as JSX (server-side); the detail dialog keeps
-// the M2 imperative <dialog> port so rendered output and CN translation via the
-// site-i18n MutationObserver stay identical.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Trip } from '@/lib/trips'
+import { useLocale, type Locale } from '@/lib/use-locale'
 
-const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] as string))
-const list = (items: string[] = []) => items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')
-const section = (title: string, items: string[] | undefined, className = '') => items?.length ? `<section class="trip-dialog-section ${className}"><h3>${escapeHtml(title)}</h3><ul>${list(items)}</ul></section>` : ''
+import { publicStatusLabels } from '@/lib/trip-availability'
 
-export default function TripsGrid({ trips }: { trips: Trip[] }) {
-  const gridRef = useRef<HTMLDivElement>(null)
+function badge(trip: Trip, locale: Locale) {
+  if (trip.sample) return locale === 'zh' ? '示例行程' : 'Sample trip'
+  return publicStatusLabels[trip.status][locale === 'zh' ? 1 : 0]
+}
 
+function facts(copy: Trip['en'], zh: boolean) {
+  return [
+    [zh ? '出发日期' : 'Travel dates', copy.travelDates],
+    [zh ? '时长' : 'Duration', copy.duration],
+    [zh ? '难度' : 'Difficulty', copy.difficulty],
+    [zh ? '团体人数' : 'Group size', copy.groupSize],
+  ].filter(([, value]) => value)
+}
+
+function TripDialog({ trip, locale, onClose }: { trip: Trip; locale: Locale; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    const grid = gridRef.current
-    if (!grid || !trips.length) return
-
-    const dialog = document.createElement('dialog')
-    dialog.className = 'trip-dialog'
-    dialog.innerHTML = '<div class="trip-dialog-body"><button class="trip-dialog-close" type="button" aria-label="Close trip details">×</button></div>'
-    document.body.append(dialog)
-    const body = dialog.querySelector('.trip-dialog-body') as HTMLElement
-
-    const render = (trip: Trip) => {
-      const isSample = trip.status === 'Sample trip'
-      const rulesTitle = isSample ? 'Sample planning details' : 'Planning details'
-      body.innerHTML = `
-      <button class="trip-dialog-close" type="button" aria-label="Close trip details">×</button>
-      <header class="trip-dialog-header">
-        <p class="trip-dialog-status"><span>${escapeHtml(trip.status)}</span> · <span>${escapeHtml(trip.location)}</span></p>
-        <h2 id="trip-dialog-title">${escapeHtml(trip.title)}</h2>
-        <p id="trip-dialog-summary" class="trip-dialog-summary">${escapeHtml(trip.summary)}</p>
-      </header>
-      <div class="trip-dialog-sections">
-        <dl class="trip-facts trip-dialog-section trip-dialog-section-facts">
-          <div><dt>Travel dates</dt><dd>${escapeHtml(trip.travelDates)}</dd></div>
-          <div><dt>Duration</dt><dd>${escapeHtml(trip.duration)}</dd></div>
-          <div><dt>Difficulty</dt><dd>${escapeHtml(trip.difficulty)}</dd></div>
-          <div><dt>Group size</dt><dd>${escapeHtml(trip.groupSize)}</dd></div>
-          <div><dt>Cost</dt><dd>${escapeHtml(trip.cost?.amount)} <small>${escapeHtml(trip.cost?.basis)}</small></dd></div>
-        </dl>
-        ${section('Highlights', trip.highlights)}
-        ${section(isSample ? 'Sample itinerary' : 'Itinerary', trip.itinerary)}
-        ${section('Included', trip.included)}
-        ${section('Additional costs', trip.additionalCosts, 'trip-dialog-section-costs')}
-        <section class="trip-dialog-section trip-dialog-section-rules">
-          <h3>${rulesTitle}</h3>
-          <ul class="trip-rules">
-            <li><strong>Deposit:</strong> ${escapeHtml(trip.bookingRules?.deposit)}</li>
-            <li><strong>Balance:</strong> ${escapeHtml(trip.bookingRules?.balanceDue)}</li>
-            <li><strong>Cancellation:</strong> ${escapeHtml(trip.bookingRules?.cancellation)}</li>
-            <li><strong>Requirements:</strong> ${escapeHtml(trip.bookingRules?.requirements)}</li>
-          </ul>
-        </section>
-      </div>
-      <div class="trip-dialog-footer">
-        <p class="trip-note${isSample ? ' trip-note-sample' : ''}">${escapeHtml(trip.notes)}</p>
-        <a class="btn btn-primary" href="${escapeHtml(trip.enquiryHref)}">${escapeHtml(trip.inquiryLabel)}</a>
-      </div>`
-      dialog.setAttribute('aria-labelledby', 'trip-dialog-title')
-      dialog.setAttribute('aria-describedby', 'trip-dialog-summary')
-      dialog.showModal()
-    }
-
-    const onTrigger = (event: MouseEvent) => {
-      const button = (event.target as Element).closest('.trip-details-trigger') as HTMLElement | null
-      if (!button) return
-      const trip = trips.find((item) => item.id === button.dataset.tripId)
-      if (trip) render(trip)
-    }
-    grid.addEventListener('click', onTrigger)
-
-    const onBackdrop = (event: MouseEvent) => { if (event.target === dialog) dialog.close() }
-    const onClose = (event: MouseEvent) => {
-      if ((event.target as Element).closest('.trip-dialog-close')) dialog.close()
-    }
-    dialog.addEventListener('click', onBackdrop)
-    dialog.addEventListener('click', onClose)
-
-    return () => {
-      grid.removeEventListener('click', onTrigger)
-      dialog.removeEventListener('click', onBackdrop)
-      dialog.removeEventListener('click', onClose)
-      dialog.remove()
-    }
-  }, [trips])
-
-  if (!trips.length) {
-    return <div className="trips-grid"><p className="trip-data-error">Trip information is temporarily unavailable.</p></div>
-  }
+    dialog.current?.showModal()
+  }, [])
+  const zh = locale === 'zh'
+  const copy = trip[locale]
+  const rows = facts(copy, zh)
+  const rules = [
+    [zh ? '订金：' : 'Deposit:', copy.deposit],
+    [zh ? '尾款：' : 'Balance:', copy.balance],
+    [zh ? '取消政策：' : 'Cancellation:', copy.cancellation],
+    [zh ? '报名要求：' : 'Requirements:', [...copy.requirementLines, copy.requirements].filter(Boolean).join(zh ? '；' : '; ')],
+  ].filter(([, value]) => value)
+  const sections = [
+    { title: zh ? '亮点' : 'Highlights', items: copy.highlights },
+    { title: trip.sample ? (zh ? '示例行程' : 'Sample itinerary') : (zh ? '行程安排' : 'Itinerary'), items: copy.itinerary },
+    { title: zh ? '费用包含' : 'Included', items: copy.included },
+    { title: zh ? '额外费用' : 'Additional costs', items: copy.additionalCosts, className: 'trip-dialog-section-costs' },
+  ]
 
   return (
-    <div className="trips-grid" ref={gridRef}>
-      {trips.map((trip, index) => (
-        <article key={trip.id} className={`trip-card${index === 0 ? ' featured' : ''}`}>
-          <div className="trip-badge">{trip.status}</div>
-          <div className="trip-header">
-            <h3>{trip.title}</h3>
-            <span className="trip-location">{trip.location}</span>
-          </div>
-          <div className="trip-content">
-            <p>{trip.summary}</p>
-            <ul className="trip-details">
-              <li><strong>Travel dates:</strong> {trip.travelDates}</li>
-              <li><strong>Duration:</strong> {trip.duration}</li>
-              <li><strong>Difficulty:</strong> {trip.difficulty}</li>
-              <li><strong>Group Size:</strong> {trip.groupSize}</li>
-            </ul>
-            {trip.detailHref
-              ? <a className="btn btn-primary" href={trip.detailHref}>View Details</a>
-              : <button className="btn btn-primary trip-details-trigger" type="button" data-trip-id={trip.id}>View Details</button>}
-          </div>
-        </article>
-      ))}
+    <dialog ref={dialog} className="trip-dialog" aria-labelledby="trip-dialog-title"
+      aria-describedby={copy.summary ? 'trip-dialog-summary' : undefined} onClose={onClose}
+      onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close() }}>
+      <div className="trip-dialog-body">
+        <button className="trip-dialog-close" type="button" aria-label={zh ? '关闭行程详情' : 'Close trip details'} onClick={() => dialog.current?.close()}>×</button>
+        <header className="trip-dialog-header">
+          <p className="trip-dialog-status">{badge(trip, locale)}{copy.location && <> · {copy.location}</>}</p>
+          <h2 id="trip-dialog-title">{copy.title}</h2>
+          {copy.summary && <p id="trip-dialog-summary" className="trip-dialog-summary">{copy.summary}</p>}
+        </header>
+        <div className="trip-dialog-sections">
+          {(rows.length > 0 || copy.cost || copy.costBasis) && <dl className="trip-facts trip-dialog-section trip-dialog-section-facts">
+            {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+            {(copy.cost || copy.costBasis) && <div><dt>{zh ? '费用' : 'Cost'}</dt><dd>{copy.cost}{copy.costBasis && <small> {copy.costBasis}</small>}</dd></div>}
+          </dl>}
+          {sections.map(({ title, items, className }) => items?.length ? (
+            <section key={title} className={`trip-dialog-section ${className ?? ''}`}>
+              <h3>{title}</h3><ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
+            </section>
+          ) : null)}
+          {rules.length > 0 && <section className="trip-dialog-section trip-dialog-section-rules">
+            <h3>{trip.sample ? (zh ? '示例安排详情' : 'Sample planning details') : (zh ? '安排详情' : 'Planning details')}</h3>
+            <ul className="trip-rules">{rules.map(([label, value]) => <li key={label}><strong>{label}</strong> {value}</li>)}</ul>
+          </section>}
+        </div>
+        <div className="trip-dialog-footer">
+          {copy.notes && <p className={trip.sample ? 'trip-note trip-note-sample' : 'trip-note'}>{copy.notes}</p>}
+          <a className="btn btn-primary" href={trip.enquiryHref}>{copy.inquiryLabel || (zh ? '咨询此行程' : 'Ask about this trip')}</a>
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
+export default function TripsGrid({ trips }: { trips: Trip[] | null }) {
+  const locale = useLocale()
+  const zh = locale === 'zh'
+  const [selected, setSelected] = useState<Trip | null>(null)
+  const details = zh ? '查看详情' : 'View Details'
+  return (
+    <div className="trips-grid" data-locale-managed>
+      {trips === null && <p className="trip-data-error">{zh ? '行程信息暂时无法加载。' : 'Trip information is temporarily unavailable.'}</p>}
+      {trips?.length === 0 && <p>{zh ? '目前没有已发布的行程。' : 'No trips are currently listed.'}</p>}
+      {trips?.map((trip, index) => {
+        const copy = trip[locale]
+        const rows = facts(copy, zh)
+        return (
+          <article key={trip.id} className={`trip-card${index === 0 ? ' featured' : ''}`}>
+            <div className="trip-badge">{badge(trip, locale)}</div>
+            <div className="trip-header">
+              <h3>{copy.title}</h3>
+              {copy.location && <span className="trip-location">{copy.location}</span>}
+            </div>
+            <div className="trip-content">
+              {copy.summary && <p>{copy.summary}</p>}
+              {rows.length > 0 && <ul className="trip-details">
+                {rows.map(([label, value]) => <li key={label}><strong>{label}{zh ? '：' : ':'}</strong> {value}</li>)}
+              </ul>}
+              {trip.detailHref
+                ? <a className="btn btn-primary" href={trip.detailHref}>{details}</a>
+                : <button className="btn btn-primary trip-details-trigger" type="button" data-trip-id={trip.slug} onClick={() => setSelected(trip)}>{details}</button>}
+            </div>
+          </article>
+        )
+      })}
+      {selected && <TripDialog trip={selected} locale={locale} onClose={() => setSelected(null)} />}
     </div>
   )
 }

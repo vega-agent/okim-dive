@@ -19,6 +19,8 @@ import { useLocale, pick, type Locale } from '@/lib/use-locale'
 import { setCustomerLocale } from '@/lib/booking-actions'
 import DiverProfile from '@/components/diver-profile'
 import { useEquipmentValue, EquipmentSizes } from '@/components/equipment-editor'
+import TransferInstructionsView from './transfer-instructions'
+import type { TransferInstructions } from '@/lib/payment-instructions'
 import PaymentSchedule from './payment-schedule'
 import type { BookingPaymentSummary, CancellationKind } from '@/lib/payment-schedule'
 import EquipmentBoard from '@/components/equipment-board'
@@ -29,6 +31,7 @@ import { RENTAL_NOTICE, equipmentFromProfile, type Equipment } from '@/lib/diver
 type Receipt = { id: string; receiptNo: string; kind: string; amount: string; currency: string }
 type BookingMessage = { id: string; label: string; subjectEn: string; subjectZh: string; bodyEn: string; bodyZh: string; publishedAt: string; seen: boolean }
 type Booking = {
+  instructions: TransferInstructions | null
   summary: BookingPaymentSummary | null
   id: string; status: string; eligibilityStatus: string; currency: string
   invoiceNumber: string | null
@@ -141,6 +144,7 @@ function BookingGroup({ b, profile, locale }: { b: Booking; profile: Record<stri
         </div>
         {b.summary && <PaymentSchedule summary={b.summary} locale={locale} />}
         {next && <p className="my-guidance">{t('Next payment', '下一笔应付')} · {next.kind === 'final' ? t('Final payment','尾款') : t('Deposit ','订金 ') + next.position} · {money(b.currency, (next.outstandingMinor / 100).toFixed(2))}{next.dueDate && <> · {next.dueDate}</>}</p>}
+        {b.instructions && <TransferInstructionsView instructions={b.instructions} locale={locale} />}
         <ul className="portal-receipts my-links">
           {b.receipts.map(r => <li key={r.id}><a href={`/receipt/${encodeURIComponent(r.id)}`}>{r.kind === 'refund' ? t('Refund record', '退款记录') : t('Receipt', '收据')} {r.receiptNo} · {money(r.currency, r.amount)}</a></li>)}
         </ul>
@@ -262,7 +266,7 @@ export default function MyOkimView({ data, missingTrip }: { data: Data; missingT
         <CardHelp id="trips-help" label={t('Help: Upcoming trips', '帮助：即将出行')}>
           <p>{t('Each booking moves through these stages:', '每个预订会经历以下阶段：')}</p>
           <ol>
-            <li>{t('Awaiting deposit — pay by bank transfer with your booking ID as the reference, then send the screenshot to Iris on WhatsApp.', '待付订金——以预订编号为转账备注付款，再将截图通过 WhatsApp 发送给 Iris。')}</li>
+            <li>{t('Awaiting deposit — check your booking’s payment instructions, use your booking ID as the reference and send the screenshot to Iris on WhatsApp.', '待付订金——请查看预订中的付款说明，以预订编号作为备注，付款后通过 WhatsApp 将截图发送给 Iris。')}</li>
             <li>{t('Your place is reserved when you book. Iris confirms it once she verifies the full first deposit.', '预订成功后即为你保留名额。Iris 核实第一笔订金全部到账后，预订即获确认。')}</li>
             <li>{t('Completed trips move to the Past trips tab; their points unlock on the Points tab.', '已完成的行程会移入「往期行程」标签；其积分在「我的积分」标签解锁。')}</li>
             <li>{t('Changes and cancellations are handled by Iris personally — use the contact link above.', '更改与取消由 Iris 亲自处理——请使用上方联系链接。')}</li>

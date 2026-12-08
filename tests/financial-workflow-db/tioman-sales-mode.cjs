@@ -39,8 +39,17 @@ test('sales mode guards direct booking, sign-in, launch, duplicate and live site
           status:'open',published:true,depositValue:'360',priceAmount:'1200',capacity:8,currency:'USD',
           travelStart:new Date('2098-06-12T00:00:00Z'),travelEnd:new Date('2098-06-14T00:00:00Z'),balanceDueDate:'2098-06-04'}).returning()
         const [deposit] = await tx.insert(schema.tripDeposits).values({id:id+'-D',tripId:id,sort:0,amount:'360',dueDate:'2098-06-01',dueDays:11}).returning()
-        const result = await reserveTripBooking(tx,{slug:id,userId:actor,customerId:actor,operationKey:randomUUID(),
-          acceptedOffer:offerFingerprint(trip,buildTripStages(trip,[deposit])),refundVersionId:actor+'refund',termsVersionId:actor+'terms',name:actor,equipment:{},declarations:{}})
+        const request = {slug:id,userId:actor,customerId:actor,operationKey:randomUUID(),
+          acceptedOffer:offerFingerprint(trip,buildTripStages(trip,[deposit])),refundVersionId:actor+'refund',termsVersionId:actor+'terms',name:actor,equipment:{},declarations:{medical:true}}
+        if (scenario==='ordinary') {
+          assert.equal((await reserveTripBooking(tx,{...request,declarations:{}})).status,'invalid')
+          await tx.update(schema.trips).set({reqInsurance:true}).where(eq(schema.trips.id,id))
+          assert.equal((await reserveTripBooking(tx,request)).status,'offer_changed')
+          const currentOffer = offerFingerprint({...trip,reqInsurance:true},buildTripStages(trip,[deposit]))
+          assert.equal((await reserveTripBooking(tx,{...request,acceptedOffer:currentOffer})).status,'invalid')
+          await tx.update(schema.trips).set({reqInsurance:false}).where(eq(schema.trips.id,id))
+        }
+        const result = await reserveTripBooking(tx,request)
         if (scenario==='ordinary') {
           assert.equal(result.status,'created')
           assert.equal(result.currency,'USD')

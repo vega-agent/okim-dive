@@ -224,6 +224,7 @@ export type TiomanPortalData = Awaited<ReturnType<typeof readTiomanPortal>>
 export type TiomanActivity = TiomanPortalData['activities'][number]
 export type TiomanParty = TiomanActivity['parties'][number]
 export type PortalInquiry = {
+  certification: string | null
   id: string
   name: string
   email: string

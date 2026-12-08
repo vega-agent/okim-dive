@@ -21,6 +21,7 @@ import { Equipment, equipmentEditable } from '@/lib/diver-equipment'
 import { messageAudienceStatuses } from '@/lib/trip-display'
 import { receiptReference } from '@/lib/payment-documents'
 import { bookingTravelDates, travelDateRange, travelAuditFields, travelAuditScope } from '@/lib/booking-travel-dates'
+import { needsTransfer, readTransferInstructions } from '@/lib/payment-instructions'
 import { readPaymentBooks } from '@/lib/payment-queries'
 
 export const dynamic = 'force-dynamic'
@@ -52,6 +53,8 @@ export default async function MyOkimPage({searchParams}:{searchParams:Promise<{r
   ])
 
   const { bookings: bookingRows, payments: paymentRows, summaries } = book
+  const payableBookings = new Set(bookingRows.filter(b => b.productType === 'trip' && needsTransfer(b.status, summaries.get(b.id)?.outstandingMinor ?? 0, b.eligibilityStatus)).map(b => b.id))
+  const instructions = payableBookings.size ? await readTransferInstructions(transactionDb) : null
   const bookingIds = bookingRows.filter(b => b.status === 'completed').map(b => b.id)
   const tripIds = Array.from(new Set(bookingRows.filter(b => b.productType === 'trip').map(b => b.productId)))
   const [tripRows, invoiceRows, dateAudits] = await Promise.all([
@@ -105,6 +108,7 @@ export default async function MyOkimPage({searchParams}:{searchParams:Promise<{r
           sample: trip.sample,
         } : null,
         summary,
+        instructions: payableBookings.has(b.id) ? instructions : null,
         // Equipment is scoped to its booking card on the Upcoming tab only;
         // cutoff is formatted client-side so the language toggle stays live.
         equipment: trip ? {

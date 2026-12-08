@@ -8,6 +8,7 @@ import TranslateButton from '@/components/translate-button'
 export type PortalSettingsData = {
   pointsRules: { earnRmPerPoint: number; redeemPointsPerRm: number; welcomeExpiryMonths: number; expiryMonths: number; capPct: number }
   welcomePoints: { openWater: number | null; advancedOpenWater: number | null }
+  publicWhatsApp: string
   defaultRmRate: number
   instructorEmails: string[]
   paymentInstructions: { en: string; zh: string; sample: boolean }
@@ -98,6 +99,16 @@ export default function PortalSettings({ data }: { data: PortalSettingsData }) {
         <textarea name="emails" rows={3} required defaultValue={data.instructorEmails.join('\n')} placeholder={t('instructor@example.com', 'instructor@example.com')} />
       </label>
       <button className="btn btn-secondary span-2">{t('Save allowlist', '保存白名单')}</button>
+    </form>
+
+    <form action={updateSettings} className="booking-form portal-form">
+      <h3 className="span-2">{t('Public WhatsApp', '公开 WhatsApp 联系方式')}</h3>
+      <input type="hidden" name="key" value="public_whatsapp" />
+      <label className="span-2">{t('Phone number with country code', '含国家代码的电话号码')}
+        <input name="number" type="tel" pattern={'\\+[1-9][0-9]{6,14}'} maxLength={16} defaultValue={data.publicWhatsApp} />
+      </label>
+      <p className="portal-hint span-2">{t('Start with + and use digits only. Leave blank to hide the WhatsApp link on Contact.', '请以 + 开头，后接数字。留空即可隐藏联系页面上的 WhatsApp 链接。')}</p>
+      <button className="btn btn-secondary span-2">{t('Save public number', '保存公开号码')}</button>
     </form>
 
     <form action={updateSettings} className="booking-form portal-form">

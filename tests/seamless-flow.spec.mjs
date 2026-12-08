@@ -7,6 +7,7 @@ import { createRequire, Module } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { auditLog, bookings, customers, inquiries, trips, tripDeposits, bookingStages } from '../src/db/schema.ts'
 import { buildTripStages, slotsConsumed } from '../src/lib/trip-display.ts'
+import { publicTripStatus } from '../src/lib/trip-availability.ts'
 import { actionForm, withLocalTripActions } from './support/local-payment-db.mjs'
 
 
@@ -38,8 +39,8 @@ test('public sold-out trip offers interest registration and records consent with
     compiled.require = createRequire(import.meta.url)
     compiled._compile(outputFiles[0].text, compiled.id)
     const TripDetail = compiled.exports.default
-    const data = { ...trip, currency: 'MYR', bookable: true, consumed: slotsConsumed(rows.map(row => row.status)),
-      stages,
+    const data = { ...trip, currency: 'MYR', status: publicTripStatus(trip, slotsConsumed(rows.map(row => row.status)), true, '2098-12-01'),
+      stages, requirements:trip, enquiryHref:'/contact',
       today: '2098-12-01', interestState: null,
     }
     const render = interestState => renderToStaticMarkup(React.createElement(TripDetail, { trip: { ...data, interestState } }))
@@ -47,7 +48,7 @@ test('public sold-out trip offers interest registration and records consent with
     expect(full).toContain('Register interest')
     expect(full).toContain('action="/test-interest"')
     expect(full).not.toContain('href="/book/' + id + '"')
-    const markedFull = renderToStaticMarkup(React.createElement(TripDetail, { trip: { ...data, status: 'full', consumed: 0 } }))
+    const markedFull = renderToStaticMarkup(React.createElement(TripDetail, { trip: { ...data, status: 'full' } }))
     expect(markedFull).toContain('action="/test-interest"')
     expect(markedFull).not.toContain('href="/book/' + id + '"')
 
@@ -59,6 +60,9 @@ test('public sold-out trip offers interest registration and records consent with
     expect(await interests()).toEqual([expect.objectContaining({ name: request.name, email: request.email, interest: 'trip',
       interestDetail: 'waitlist', locale: 'en', consentAt: expect.any(Date) })])
     expect(render('registered')).toContain('Interest registered')
+    await tx.update(trips).set({capacity:2}).where(eq(trips.id,id))
+    await expect(registerInterest(actionForm({ ...request, consent:'on' }))).rejects.toMatchObject({ path:'/trips/'+id+'?interest=error' })
+    expect(await interests()).toHaveLength(1)
     expect(await readBookings()).toEqual(rows)
     expect(await tx.select().from(auditLog).where(eq(auditLog.entityId, id))).toEqual([expect.objectContaining({ action: 'interest_registered' })])
   })

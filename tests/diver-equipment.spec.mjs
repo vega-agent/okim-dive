@@ -13,7 +13,7 @@ test('Diver profile and equipment: propagation, ownership, snapshots, cutoff, po
  try{
  await login(page,email);[customer]=await sql`SELECT * FROM customers WHERE email=${email}`;
  await sql`UPDATE customers SET name=${prefix},diver_profile=${JSON.stringify({agency:'PADI',level:'Open Water',dives:10,equipment})}::json WHERE id=${customer.id}`;
- trip=prefix+'-trip';await sql`INSERT INTO trips(id,slug,title_en,title_zh,status,published,price_amount,deposit_value,capacity,travel_start,travel_end,sample,departure_timezone) VALUES(${trip},${trip.toLowerCase()},'Equipment fixture','装备测试','open',true,100,30,50,${new Date(Date.now()+86400000*10).toISOString()},${new Date(Date.now()+86400000*12).toISOString()},true,'Asia/Kuala_Lumpur')`;
+ trip=prefix+'-trip';await sql`INSERT INTO trips(id,slug,title_en,title_zh,status,published,price_amount,deposit_value,capacity,travel_start,travel_end,sample,departure_timezone,req_insurance) VALUES(${trip},${trip.toLowerCase()},'Equipment fixture','装备测试','open',true,100,30,50,${new Date(Date.now()+86400000*10).toISOString()},${new Date(Date.now()+86400000*12).toISOString()},true,'Asia/Kuala_Lumpur',true)`;
  await sql.transaction([
    sql`UPDATE trips SET deposit_type='fixed',balance_due_date=current_date+7 WHERE id=${trip}`,
    sql`INSERT INTO trip_deposits(id,trip_id,sort,amount,due_date,due_days) VALUES(${trip+'-d1'},${trip},0,30,current_date+2,8)`,

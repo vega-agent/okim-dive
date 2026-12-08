@@ -1,3 +1,5 @@
+import { getTripRequirements, type TripRequirements } from './trip-requirements'
+import { readTransferInstructions, type TransferInstructions } from './payment-instructions'
 import { isScheduledDeparture } from './trip-sales'
 import { createHash, randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
@@ -11,16 +13,16 @@ type BookingRequest = {
   refundVersionId: string; termsVersionId: string; declarations: Record<string, unknown>; equipment: Record<string, unknown>
 }
 export type ReservationResult =
-  | { status: 'created'; bookingId: string; currency: string; stages: StageInput[]; replay: boolean }
+  | { status: 'created'; bookingId: string; currency: string; stages: StageInput[]; replay: boolean; instructions: TransferInstructions | null }
   | { status: 'unauthenticated' | 'trip_full' | 'already_booked' | 'invalid' | 'trip_unavailable' | 'offer_changed' }
 
 function fingerprint(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex')
 }
 
-export function offerFingerprint(trip: Pick<typeof trips.$inferSelect, 'id' | 'currency' | 'departureTimezone' | 'travelStart' | 'travelEnd'>, stages: StageInput[]): string {
+export function offerFingerprint(trip: Pick<typeof trips.$inferSelect, 'id' | 'currency' | 'departureTimezone' | 'travelStart' | 'travelEnd' | 'requirementsTextEn' | 'requirementsTextZh'> & TripRequirements, stages: StageInput[]): string {
   const travelDate = (date: Date | null) => date && localCalendarDate(date, trip.departureTimezone)
-  return fingerprint([trip.id, trip.currency, trip.departureTimezone, travelDate(trip.travelStart), travelDate(trip.travelEnd), stages.map(s => [s.position, s.kind, s.amountMinor, s.dueDate])])
+  return fingerprint([trip.id, trip.currency, trip.departureTimezone, travelDate(trip.travelStart), travelDate(trip.travelEnd), getTripRequirements(trip), trip.requirementsTextEn, trip.requirementsTextZh, stages.map(s => [s.position, s.kind, s.amountMinor, s.dueDate])])
 }
 
 export async function reserveTripBooking(database: NonNullable<typeof transactionDb>, request: BookingRequest): Promise<ReservationResult> {
@@ -45,6 +47,7 @@ export async function reserveTripBooking(database: NonNullable<typeof transactio
       if (accepted?.meta?.fingerprint !== intent) return { status: 'invalid' }
       const stages = await tx.select().from(bookingStages).where(eq(bookingStages.bookingId, existing.id)).orderBy(bookingStages.position)
       return { status: 'created', bookingId: existing.id, currency: existing.currency, replay: true,
+        instructions: existing.status === 'awaiting_deposit' && existing.eligibilityStatus !== 'declined' && existing.paymentRevision === 0 ? await readTransferInstructions(tx) : null,
         stages: stages.map(s => ({ id: s.id, position: s.position as StageInput['position'], kind: s.kind, dueDate: s.dueDate, amountMinor: parseMoneyMinor(s.amount) })) }
     }
 
@@ -64,6 +67,12 @@ export async function reserveTripBooking(database: NonNullable<typeof transactio
     const offer = buildTripStages(trip, deposits)
     if (offerFingerprint(trip, offer) !== acceptedOffer) return { status: 'offer_changed' }
 
+    if ((trip.reqInsurance && request.declarations.insurance !== true) ||
+        (trip.reqMedical && request.declarations.medical !== true)) return { status: 'invalid' }
+    const declarations = { ...request.declarations }
+    if (!trip.reqInsurance) delete declarations.insurance
+    if (!trip.reqMedical) delete declarations.medical
+
     // Numbered bank references are shared across trips. Allocate both IDs under one transaction lock.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('okim-booking-invoice-number'))`)
     const ids = await tx.execute<{ b: string; i: string }>(sql`select
@@ -76,13 +85,13 @@ export async function reserveTripBooking(database: NonNullable<typeof transactio
     await tx.insert(bookings).values({
       id: bookingId, guestEmail: request.guestEmail, customerId, productId: trip.id, productType: 'trip', status: 'awaiting_deposit', eligibilityStatus: 'approved',
       originalPriceAmount: trip.priceAmount, departureTimezone: trip.departureTimezone, currency: trip.currency,
-      requestOperationKey: operationKey, acceptedAt, policyVersionId: refundVersionId, declarations: { ...request.declarations, name: request.name }, equipment: request.equipment,
+      requestOperationKey: operationKey, acceptedAt, policyVersionId: refundVersionId, declarations: { ...declarations, name: request.name }, equipment: request.equipment,
       depositAmount: deposits[0].amount, balanceAmount: ((parseMoneyMinor(trip.priceAmount) - stages[0].amountMinor) / 100).toFixed(2), pointsDiscountAmount: '0',
     })
     await tx.insert(bookingStages).values(stages.map(s => ({ id: s.id, bookingId, position: s.position, kind: s.kind, dueDate: s.dueDate, amount: (s.amountMinor / 100).toFixed(2) })))
     await tx.insert(invoices).values({ id: 'INV-' + invoiceSuffix, bookingId, number: 'INV-' + acceptedAt.getUTCFullYear() + '-' + invoiceSuffix })
     await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: userId, entity: 'booking', entityId: bookingId, action: 'booking_policy_accepted',
-      meta: { refundVersionId, termsVersionId, acceptedAt: acceptedAt.toISOString(), depositsNonRefundableAcknowledged: true, fingerprint: intent } })
-    return { status: 'created', bookingId, currency: trip.currency, stages, replay: false }
+      meta: { refundVersionId, termsVersionId, acceptedAt: acceptedAt.toISOString(), depositsNonRefundableAcknowledged: true, tripRequirements: getTripRequirements(trip), fingerprint: intent } })
+    return { status: 'created', bookingId, currency: trip.currency, stages, replay: false, instructions: await readTransferInstructions(tx) }
   })
 }

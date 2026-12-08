@@ -5,29 +5,28 @@
  * - Display strings are preserved verbatim so rendered output matches the M2 port.
  * - CN columns are seeded from the same dictionary the site-i18n runtime uses,
  *   guaranteeing EN/CN parity; missing entries fall back to EN and are reported.
+ * - Only --local-demo loads the sample files, using the attested rehearsal database.
  * - Sample trips keep sample=true + status draft (honest label, never a confirmed
  *   offer). Structured booking fields are parsed from the JSON where stated;
  *   unconfirmed values stay at schema defaults until Iris sets them (portal, M5).
  * - Idempotent: bootstraps missing rows and preserves existing authored records.
  */
 import { config } from 'dotenv'
-config({ path: '.env.local' })
-
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { neon } from '@neondatabase/serverless'
 import { drizzle } from 'drizzle-orm/neon-http'
 import { sql } from 'drizzle-orm'
+import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
+import { drizzle as localDrizzle } from 'drizzle-orm/neon-serverless'
+import rehearsal from '../tests/support/tioman-local.cjs'
 import { catalogId } from './trip-catalog-identity.ts'
 import { trips } from '../src/db/schema.ts'
 import translations from '../src/lib/translations.ts'
 
-const connectionString = process.env.DATABASE_URL
-if (!connectionString) {
-  console.error('DATABASE_URL not set (check .env.local). Aborting.')
-  process.exit(1)
-}
-const db = drizzle(neon(connectionString))
+const args = process.argv.slice(2)
+const localDemo = args.length === 1 && args[0] === '--local-demo'
+if (args.length && !localDemo) throw new Error('Expected no arguments or --local-demo')
 
 type TripJson = {
   id: string
@@ -51,7 +50,8 @@ type TripJson = {
 }
 
 // Keep stable sort positions and historical IDs. The fixed-date sample is private.
-const files = ['tioman-on-request.json', 'tioman-reef-weekend.json', 'sipadan-sample.json', 'raja-ampat-sample.json']
+const files = ['tioman-on-request.json']
+if (localDemo) files.push('tioman-reef-weekend.json', 'sipadan-sample.json', 'raja-ampat-sample.json')
 const normalize = (value: string) => value.replace(/\s+/g, ' ').trim()
 const missingZh: string[] = []
 const zh = (value: string | undefined | null): string | null => {
@@ -167,7 +167,7 @@ const rows = files.map((file, index) => {
   }
 })
 
-async function main() {
+async function seed<TResult extends PgQueryResultHKT>(db: PgDatabase<TResult>) {
   // One statement rolls back the complete catalog insert on an unexpected
   // collision. Existing slugs preserve all authored facts and linked IDs.
   const inserted = await db.insert(trips).values(rows.map(row => ({...row,id:catalogId(row.id,row.slug)})))
@@ -182,6 +182,21 @@ async function main() {
   } else {
     console.log('CN coverage complete (all display strings found in the site dictionary).')
   }
+}
+
+async function main() {
+  if (localDemo) {
+    const pool = await rehearsal.openTiomanLocal()
+    try {
+      await seed(localDrizzle(pool))
+    } finally {
+      await pool.end()
+    }
+    return
+  }
+  config({ path: '.env.local' })
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required.')
+  await seed(drizzle(neon(process.env.DATABASE_URL)))
 }
 
 main().catch((error) => {

@@ -26,6 +26,7 @@ export type PortalTrip = {
   sample: boolean
   titleEn: string
   titleZh: string
+  departureTimezone: string
   travelStart: string | null
   travelEnd: string | null
   capacity: number
@@ -63,7 +64,7 @@ export default function PortalTrips({ trips, manifest, renderBooking }: {
   const [saving, setSaving] = useState(false)
   const [cancelId, setCancelId] = useState<string | null>(null)
   const [closing, setClosing] = useState<PortalTrip | null>(null)
-  const date = (iso: string | null) => iso ? new Date(iso).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—'
+  const date = (iso: string | null, timeZone: string) => iso ? new Date(iso).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone }) : '—'
   const badge = (text: string, tone: string) => <span className={`status-badge tone-${tone}`}>{text}</span>
   // eslint-disable-next-line react-hooks/purity -- Re-evaluate trip deadlines whenever the portal renders.
   const now = Date.now()
@@ -87,7 +88,7 @@ export default function PortalTrips({ trips, manifest, renderBooking }: {
         {badge(t(state.en, state.zh), state.tone)}
         {trip.sample && badge(t('Sample', '示例'), 'neutral')}
       </div>
-      <p className="portal-trip-facts">{date(trip.travelStart)} – {date(trip.travelEnd)} · {t('Slots', '名额')} {trip.consumed}/{trip.capacity} · {trip.bookingCount} {t('bookings', '预订')}</p>
+      <p className="portal-trip-facts">{date(trip.travelStart, trip.departureTimezone)} – {date(trip.travelEnd, trip.departureTimezone)} · {t('Slots', '名额')} {trip.consumed}/{trip.capacity} · {trip.bookingCount} {t('bookings', '预订')}</p>
       {trip.bookingCount > 0 && <p className="portal-trip-facts">{trip.confirmedCount} {t('confirmed', '已确认')} · {trip.completedCount}/{trip.bookingCount} {t('completed', '已完成')}</p>}
       <p className="portal-trip-facts">
         {trip.messagesPublished > 0

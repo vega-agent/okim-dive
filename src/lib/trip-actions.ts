@@ -5,6 +5,7 @@
  * Reuses M5 locked rules: audit_log on every mutation, insertWithRetry for
  * sequential TRP ids, slot math per decision #22 (see trip-display.ts).
  */
+import { internationalPhone, publicWhatsAppKey } from './public-contact'
 import { pointsValidityMonths } from './points-validity'
 import { db, transactionDb } from '@/db'
 import { auditLog, bookings, settings, trips, tripDeposits } from '@/db/schema'
@@ -20,7 +21,7 @@ import { checkDepartureDates, lockInstructorCalendar } from './instructor-availa
 import { readLockedPaymentFacts } from './payment-queries'
 import { bookingRevisionList, parseMoneyMinor, localCalendarDate } from './payment-schedule'
 import { buildTripStages, DERIVED_FIELDS, deriveDisplay, publishBlockers, slugify, slotsConsumed, type Locale, type TripDeposit, type TripFacts } from '@/lib/trip-display'
-import { COUNTRIES, COUNTRY_KEYS, matchSite, type CountryKey } from '@/lib/locations'
+import { COUNTRIES, COUNTRY_KEYS, tripLocationFacts, type CountryKey } from '@/lib/locations'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const CURRENCIES = ['MYR', 'SGD', 'USD'] as const
@@ -190,7 +191,10 @@ export async function updateTripSettings(form: FormData) {
     if (capacity < 1) throw new Error('Capacity must be at least 1 / 名额至少为 1')
     if (capacity < consumed) throw new Error(`Capacity cannot drop below ${consumed} held/confirmed slots / 名额不能低于已占用名额 ${consumed}`)
     if (minParticipants < 1 || minParticipants > capacity) throw new Error('Minimum participants must be between 1 and capacity / 最低成团人数须介于 1 与名额之间')
-    const departureTimezone = loc.timezone
+    const diveSiteEn = text(form, 'diveSiteEn', 200)
+    const diveSiteZh = text(form, 'diveSiteZh', 200)
+    const locationFacts = tripLocationFacts(trip, countryKey, diveSiteEn, diveSiteZh)
+    const { departureTimezone } = locationFacts
     // Older rows can contain an evening UTC instant on the previous UTC date.
     // An unchanged civil day must preserve that exact instant and its booking decisions.
     const travelDate = (key: 'travelStart' | 'travelEnd') => {
@@ -251,16 +255,12 @@ export async function updateTripSettings(form: FormData) {
       capacity,
       minParticipants,
       rmRate: rmRate.toFixed(4),
-      departureTimezone,
+      ...locationFacts,
       locationKey: countryKey,
-      diveSiteEn: text(form, 'diveSiteEn', 200) || null,
-      diveSiteZh: text(form, 'diveSiteZh', 200) || null,
-      airportEn: matchSite(text(form, 'diveSiteEn', 200) || text(form, 'diveSiteZh', 200))?.airportEn ?? null,
-      airportZh: matchSite(text(form, 'diveSiteEn', 200) || text(form, 'diveSiteZh', 200))?.airportZh ?? null,
-      jettyEn: matchSite(text(form, 'diveSiteEn', 200) || text(form, 'diveSiteZh', 200))?.jettyEn ?? null,
-      jettyZh: matchSite(text(form, 'diveSiteEn', 200) || text(form, 'diveSiteZh', 200))?.jettyZh ?? null,
-      locationEn: [text(form, 'diveSiteEn', 200), loc.nameEn].filter(Boolean).join(', '),
-      locationZh: [text(form, 'diveSiteZh', 200), loc.nameZh].filter(Boolean).join('，'),
+      diveSiteEn: diveSiteEn || null,
+      diveSiteZh: diveSiteZh || null,
+      locationEn: [diveSiteEn, loc.nameEn].filter(Boolean).join(', '),
+      locationZh: [diveSiteZh, loc.nameZh].filter(Boolean).join('，'),
       titleEn,
       titleZh,
       travelStart,
@@ -484,6 +484,10 @@ export async function updateSettings(form: FormData) {
     const emails = Array.from(new Set(String(form.get('emails') ?? '').split(/[\n,]/).map(e => e.trim().toLowerCase()).filter(Boolean)))
     if (!emails.length || emails.some(e => !EMAIL_RE.test(e))) throw new Error('Enter at least one valid email / 请至少填写一个有效邮箱')
     value = { emails }
+  } else if (key === publicWhatsAppKey) {
+    const number = String(form.get('number') ?? '').trim()
+    if (number && !internationalPhone.test(number)) throw new Error('Invalid international phone number')
+    value = { number }
   } else if (key === 'payment_instructions') {
     value = {
       en: text(form, 'instructionsEn', 2000),

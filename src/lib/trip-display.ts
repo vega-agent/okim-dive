@@ -253,12 +253,14 @@ export type SerializedTrip = Omit<TripFacts, 'travelStart' | 'travelEnd'> & Trip
 /** Launch state shown in the portal list, derived without manual status flips. */
 export function tripDisplayState(trip: { status: string; published: boolean; salesMode?: SalesMode }, consumed: number, capacity: number):
   { key: string; en: string; zh: string; tone: 'pending' | 'ok' | 'bad' | 'neutral' } {
-  if (trip.salesMode === 'on_demand' && trip.published) return {key:'on_request',en:'On request',zh:'按需安排',tone:'pending'}
   if (trip.salesMode === 'historical_demo') return {key:'historical_demo',en:'Historical sample',zh:'历史示例',tone:'neutral'}
   if (trip.status === 'cancelled') return { key: 'cancelled', en: 'Cancelled', zh: '已取消', tone: 'bad' }
+  if (trip.status === 'completed') return { key: 'completed', en: 'Completed', zh: '已完成', tone: 'neutral' }
+  if (trip.status === 'departed') return { key: 'departed', en: 'Departed', zh: '已出发', tone: 'neutral' }
+  if (trip.salesMode === 'on_demand' && trip.published) return {key:'on_request',en:'On request',zh:'按需安排',tone:'pending'}
   if (trip.status === 'draft') return { key: 'draft', en: 'Draft', zh: '草稿', tone: 'neutral' }
   if (!trip.published) return { key: 'closed', en: 'Closed', zh: '已关闭', tone: 'neutral' }
   if (trip.status === 'on_request') return { key: 'on_request', en: 'On request', zh: '按需安排', tone: 'pending' }
-  if (consumed >= capacity) return { key: 'full', en: 'Full', zh: '已满员', tone: 'pending' }
+  if (trip.status === 'full' || consumed >= capacity) return { key: 'full', en: 'Full', zh: '已满员', tone: 'pending' }
   return { key: 'open', en: 'Open for booking', zh: '开放预订', tone: 'ok' }
 }

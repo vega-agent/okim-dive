@@ -21,9 +21,10 @@ export async function sendDepositPromptEmail(d: DepositPromptEmail): Promise<boo
   const myOkim = new URL('/myokim', process.env.AUTH_URL).href
   const html = '<p>' + escape(d.customerName) + t(', your place is reserved for ', '，已为你预留行程名额：') +
     escape(d.tripTitle) + t('.','。') + '</p>' + '<ul>' + schedule + '</ul><p>' +
-    t('Use bank transfer or PayNow with reference ','请通过银行转账或 PayNow 付款，备注预订编号 ') + reference +
-    t('. Iris will share the account details directly. Send your transfer screenshot to her on WhatsApp. She confirms your place once the full first deposit is verified.',
-      '。Iris 会直接提供收款资料。转账后请通过 WhatsApp 发给她付款截图。第一笔订金全部到账并核实后，预订即获确认。') +
+    (d.guest ? t('Follow the instructions on your booking confirmation or contact Iris for payment details.', '请查看预订确认页面的付款说明，或向 Iris 索取收款资料。') : t('Check the payment instructions in My Okim or contact Iris for payment details.', '请在“我的 Okim”查看付款说明，或向 Iris 索取收款资料。')) +
+    t(' Use booking reference ', ' 付款时请备注预订编号 ') + reference +
+    t('. Send your transfer screenshot to her on WhatsApp. She confirms your place once the full first deposit is verified.',
+      '。转账后请通过 WhatsApp 发给她付款截图。第一笔订金全部到账并核实后，预订即获确认。') +
     '</p>' + (d.guest ? '' : '<p><a href="' + escape(myOkim) + '">' + t('View My Okim','查看我的 Okim') + '</a></p>') + '<p>Iris · Okim Dive</p>'
   const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
     from: process.env.EMAIL_FROM ?? 'Okim Dive <onboarding@resend.dev>', to: d.to,
