@@ -10,8 +10,10 @@ import {
   tiomanActivities as activities,
   tiomanEntitlements as ent,
   tiomanParticipants as divers,
+  tiomanParties,
 } from '@/db/schema'
 import { requireInstructor } from './portal-actions'
+import { requireLinkedRosterOwner } from './tioman-roster-owner'
 import { lockInstructorCalendar } from './instructor-availability'
 import { deliverTiomanClaimInvitation, pendingClaimInvitation } from './tioman-claim-mail'
 import { issueMatchedTiomanEntitlement, reconcilePreviousDiverEmail } from './tioman-rewards'
@@ -36,14 +38,16 @@ export async function correctTiomanRewardEmail(form: FormData) {
     if (!activity || activity.version !== version) return { status: 'stale' as const }
     const [diver] = await tx
       .select({
-        email: divers.email, issued: ent.issuedCustomerId, deadline: ent.claimDeadline,
+        email: divers.email, rosterId:tiomanParties.rosterId, issued: ent.issuedCustomerId, deadline: ent.claimDeadline,
         points: ent.awardPoints, invitation: ent.claimInvitation,
       })
       .from(divers)
       .innerJoin(ent, eq(ent.participantId, divers.id))
+      .innerJoin(tiomanParties, eq(tiomanParties.id, divers.partyId))
       .where(and(eq(divers.id, participantId), eq(divers.activityId, activityId)))
       .for('update', { of: divers })
     if (!diver?.deadline) return { status: 'invalid' as const }
+    await requireLinkedRosterOwner(tx, Boolean(diver.rosterId), actor)
     if (diver.issued) return { status: 'issued' as const }
 
     // Match the customer-before-entitlement lock order used by redemption and issuance.

@@ -1,7 +1,7 @@
 'use server'
 
 import { createHash, randomUUID } from 'node:crypto'
-import { and, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, ne, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { transactionDb } from '@/db'
 import {
@@ -14,22 +14,23 @@ import {
   tiomanMutations,
   tiomanParticipants,
   tiomanParties,
-  type CourseTiersMinor,
+  tiomanRosters,
+  tiomanRosterPlaces,
   type TiomanChannel,
   type TiomanKind,
 } from '@/db/schema'
 import { requireInstructor } from './portal-actions'
 import {
-  checkInstructorDates,
   lockInstructorCalendar,
   type CalendarConflict,
   type CalendarTransaction,
 } from './instructor-availability'
 import { confirmTiomanAssignment, tiomanRosterSize, updateTiomanPartyHold } from './tioman-bookings'
-import { localCalendarDate, parseMoneyMinor } from './payment-schedule'
-import { courseTierDefaults, tiomanInquiryKind } from './tioman-options'
+import { checked, email, holdDeadline, invalid, participants, Rejected, text, tiers, value } from './tioman-booking-input'
+import { checkTiomanAddition, createRoster, manageRoster } from './tioman-roster-management'
+import { requireLinkedRosterOwner } from './tioman-roster-owner'
+import { tiomanInquiryKind } from './tioman-options'
 import { classAttendanceRecorded } from './tioman-finance'
-import { prospectiveTierMinor } from './tioman-pricing'
 
 type Saved = { status: 'saved'; partyId: string; activityId: string; version: number }
 export type TiomanResult =
@@ -39,76 +40,11 @@ export type TiomanResult =
   | { status: 'converted'; partyId: string; activityId: string }
   | { status: 'conflict'; conflicts: CalendarConflict[] }
 
-class Rejected extends Error {
-  constructor(readonly result: TiomanResult) {
-    super(result.status)
-  }
-}
-function invalid(field: string): never {
-  throw new Rejected({ status: 'invalid', field })
-}
-function value(form: FormData, key: string) {
-  return String(form.get(key) ?? '').trim()
-}
-function checked(form: FormData, key: string) {
-  return form.get(key) === 'on'
-}
-function text(input: unknown, max: number, field: string) {
-  if (typeof input !== 'string' || input.trim().length > max) invalid(field)
-  return input.trim()
-}
-function email(input: unknown, field: string) {
-  const result = text(input ?? '', 254, field)
-  if (result && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result)) invalid(field)
-  return result || null
-}
-function money(input: unknown, field: string) {
-  try {
-    const minor = parseMoneyMinor(String(input))
-    if (minor <= 2147483647) return minor
-  } catch {}
-  return invalid(field)
-}
-function json(form: FormData, key: string): unknown {
-  try {
-    return JSON.parse(value(form, key))
-  } catch {
-    return invalid(key)
-  }
-}
-function tiers(form: FormData, kind: TiomanKind): CourseTiersMinor | null {
-  if (!courseTierDefaults[kind]) return null
-  const rates = json(form, 'tiers')
-  if (!Array.isArray(rates) || rates.length !== 4) invalid('tiers')
-  const amounts = rates.map((n) => money(n, 'tiers'))
-  if (amounts.some((n) => !n)) invalid('tiers')
-  return { '1': amounts[0], '2': amounts[1], '3': amounts[2], '4': amounts[3] }
-}
-function participants(form: FormData, kind: TiomanKind) {
-  const list = json(form, 'participants')
-  if (!Array.isArray(list) || !list.length || list.length > 1000) invalid('participants')
-  const seen = new Set<string>()
-  return list.map((diver) => {
-    if (!diver || typeof diver !== 'object') invalid('participants')
-    const name = text(diver.name, 200, 'participants')
-    if (!name) invalid('participants')
-    const address = email(diver.email, 'participantEmail')
-    if (!address) invalid('participantEmail')
-    if (seen.has(address.toLowerCase())) invalid('duplicateEmail')
-    seen.add(address.toLowerCase())
-    const priceMinor = money(diver.price, 'price')
-    if (!priceMinor) invalid('price')
-    const half = Math.ceil(priceMinor / 2)
-    const depositMinor = diver.deposit == null || diver.deposit === '' ? half : money(diver.deposit, 'deposit')
-    if (depositMinor > priceMinor || (kind !== 'fun_dive' && depositMinor !== half)) invalid('deposit')
-    return { id: randomUUID(), name, email: address, priceMinor, depositMinor }
-  })
-}
-
 async function mutate(
   operation: string,
   form: FormData,
-  write: (tx: CalendarTransaction, actor: string) => Promise<TiomanResult>
+  write: (tx: CalendarTransaction, actor: string) => Promise<TiomanResult>,
+  ownerOnly = false,
 ): Promise<TiomanResult> {
   const actor = await requireInstructor()
   if (!transactionDb) throw Error('Database unavailable')
@@ -122,6 +58,7 @@ async function mutate(
   try {
     const result = await transactionDb.transaction(async (tx) => {
       await lockInstructorCalendar(tx)
+      await requireLinkedRosterOwner(tx, ownerOnly, actor)
       const [previous] = await tx.select().from(tiomanMutations).where(eq(tiomanMutations.key, key))
       if (previous) {
         if (previous.fingerprint !== fingerprint) invalid('mutationKey')
@@ -200,6 +137,9 @@ async function reschedule(tx: CalendarTransaction, form: FormData, actor: string
     )
     .for('update')
   if (!party) invalid('partyId')
+  const [linked] = await tx.select({id:tiomanParties.id}).from(tiomanParties)
+    .where(and(eq(tiomanParties.activityId, activity.id), isNotNull(tiomanParties.rosterId))).limit(1)
+  await requireLinkedRosterOwner(tx, Boolean(linked), actor)
   const [{attendance}] = await tx.select({attendance:classAttendanceRecorded}).from(tiomanActivities)
     .where(eq(tiomanActivities.id,activity.id))
   const materialFields = ['shop','startDay','endDay','instructorId'] as const
@@ -221,6 +161,7 @@ async function reschedule(tx: CalendarTransaction, form: FormData, actor: string
     changes.shop !== activity.shop || changes.startDay !== activity.startDay || changes.endDay !== activity.endDay
   if (changedSpace) await tx.update(tiomanParticipants).set({placeSecuredAt:null})
     .where(eq(tiomanParticipants.activityId,activity.id))
+  if (changedSpace) await tx.update(tiomanRosters).set({linkId:null}).where(eq(tiomanRosters.activityId, activity.id))
   const changedAssignment = changedSpace || activity.instructorId !== changes.instructorId
   const affectedParties = changedAssignment
     ? await tx
@@ -289,35 +230,19 @@ export async function saveTiomanBooking(form: FormData): Promise<TiomanResult> {
     const organiserPhone = text(value(form, 'organiserPhone'), 60, 'organiserPhone')
     if (!organiserName) invalid('organiserName')
     if (!/^\+[1-9]\d{6,14}$/.test(organiserPhone.replace(/[ ()-]/g, ''))) invalid('organiserPhone')
-    const deadline = value(form, 'deadline')
-    const date = new Date(deadline + 'T00:00:00Z')
-    if (
-      !/^\d{4}-\d\d-\d\d$/.test(deadline) ||
-      !Number.isFinite(date.getTime()) ||
-      date.toISOString().slice(0, 10) !== deadline ||
-      deadline < localCalendarDate(new Date(), 'Asia/Kuala_Lumpur')
-    )
-      invalid('deadline')
+    const deadline = holdDeadline(form)
     const existing = mode === 'join' ? await activityForEdit(tx, form) : null
     const kind = existing?.kind ?? (value(form, 'kind') as TiomanKind)
     if (!tiomanKinds.includes(kind)) invalid('kind')
-    const divers = participants(form, kind)
+    const organiserEntry = value(form, 'entryMode') === 'organiser'
+    if (organiserEntry && !checked(form, 'shopHoldGranted')) invalid('shopHoldConfirmed')
+    const divers = participants(form, kind, organiserEntry)
     const activityId = existing?.id ?? randomUUID()
     const version = existing ? existing.version + 1 : 1
     if (existing) {
       if (!checked(form, 'extraSpace')) invalid('extraSpace')
       if (existing.privateGroup && !checked(form, 'privateConsent')) invalid('privateConsent')
-      if (!existing.shopConfirmedAt || !existing.instructorConfirmedAt) invalid('activityId')
-      const occupied = await tiomanRosterSize(tx, activityId)
-      if (!occupied || occupied + divers.length > existing.capacity) invalid('capacity')
-      const tier = prospectiveTierMinor(existing.courseTiersMinor, occupied + divers.length)
-      if (tier !== null && divers.some(diver => diver.priceMinor !== tier)) invalid('price')
-      const [duplicate] = await tx.select({ id: tiomanParticipants.id }).from(tiomanParticipants)
-        .where(and(eq(tiomanParticipants.activityId, activityId),
-          inArray(sql`lower(btrim(${tiomanParticipants.email}))`, divers.map(d => d.email.toLowerCase())))).limit(1)
-      if (duplicate) invalid('duplicateEmail')
-      const conflicts = await checkInstructorDates(tx, { ...existing, excludeActivityId: activityId })
-      if (conflicts.length) return { status: 'conflict', conflicts }
+      await checkTiomanAddition(tx, existing, divers, organiserEntry)
       await tx.update(tiomanActivities).set({ version }).where(eq(tiomanActivities.id, activityId))
     } else {
       const capacity = Number(value(form, 'capacity'))
@@ -336,12 +261,14 @@ export async function saveTiomanBooking(form: FormData): Promise<TiomanResult> {
     }
     const partyId = randomUUID(),
       shopHoldGranted = checked(form, 'shopHoldGranted')
+    const rosterId = organiserEntry ? await createRoster(tx, activityId) : null
     await tx
       .insert(tiomanParties)
       .values({
         id: partyId,
         activityId,
         intakeChannel,
+        rosterId,
         sourceInquiryId,
         organiserName,
         organiserEmail,
@@ -350,7 +277,11 @@ export async function saveTiomanBooking(form: FormData): Promise<TiomanResult> {
         shopHoldGranted,
         holdDeadline: deadline,
       })
-    await tx.insert(tiomanParticipants).values(divers.map((d) => ({ ...d, activityId, partyId })))
+    if (organiserEntry) {
+      await tx.insert(tiomanRosterPlaces).values(divers.map(d => ({ ...d, name: d.name || null, partyId })))
+    } else {
+      await tx.insert(tiomanParticipants).values(divers.map(d => ({ ...d, activityId, partyId })))
+    }
     if (sourceInquiryId) await tx.update(inquiries).set({ status: 'handled' }).where(eq(inquiries.id, sourceInquiryId))
     await tx
       .insert(auditLog)
@@ -370,8 +301,16 @@ export async function saveTiomanBooking(form: FormData): Promise<TiomanResult> {
         },
       })
     return { status: 'saved', partyId, activityId, version }
-  })
+  }, value(form, 'entryMode') === 'organiser')
 }
+
+export async function manageTiomanRoster(form: FormData): Promise<TiomanResult> {
+  return mutate('organiser-roster', form, async (tx, actor) => {
+    const activity = await activityForEdit(tx, form)
+    return manageRoster(tx, actor, activity, form)
+  }, true)
+}
+
 export async function changeTiomanHold(form: FormData): Promise<TiomanResult> {
   return mutate('hold', form, async (tx, actor) => {
     const action = value(form, 'action')

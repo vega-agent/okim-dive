@@ -2,7 +2,7 @@
  * Okim Dive — Drizzle schema (MVP-SPEC §12, one record book).
  * Append-only ledger; human-readable diver-facing IDs (CUS-xxx, BKG-xxx).
  */
-import { type AnyPgColumn, pgTable, text, timestamp, integer, numeric, boolean, json, jsonb, date, check, foreignKey, primaryKey, uniqueIndex, index } from 'drizzle-orm/pg-core'
+import { type AnyPgColumn, pgTable, text, timestamp, integer, bigserial, numeric, boolean, json, jsonb, date, check, foreignKey, primaryKey, uniqueIndex, index } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import type { TiomanDocumentFacts } from '../lib/tioman-document-format'
 
@@ -464,9 +464,16 @@ export const tiomanActivities = pgTable('tioman_activities', {
   check('tioman_activity_confirmations', sql`(${t.shopConfirmedBy} IS NULL) = (${t.shopConfirmedAt} IS NULL) AND (${t.instructorConfirmedBy} IS NULL) = (${t.instructorConfirmedAt} IS NULL)`),
 ])
 
+export const tiomanRosters = pgTable('tioman_rosters', {
+  id: text('id').primaryKey(),
+  activityId: text('activity_id').notNull().references(() => tiomanActivities.id),
+  linkId: text('link_id').unique(),
+}, t => [uniqueIndex('tioman_roster_activity').on(t.id, t.activityId)])
+
 export const tiomanParties = pgTable('tioman_parties', {
   id: text('id').primaryKey(),
   activityId: text('activity_id').notNull().references(() => tiomanActivities.id),
+  rosterId: text('roster_id'),
   sourceInquiryId: text('source_inquiry_id').unique().references(() => inquiries.id),
   organiserName: text('organiser_name').notNull(),
   organiserEmail: text('organiser_email'),
@@ -478,11 +485,26 @@ export const tiomanParties = pgTable('tioman_parties', {
   version: integer('version').notNull().default(1),
 }, t => [
   uniqueIndex('tioman_party_activity').on(t.id,t.activityId),
+  foreignKey({ name:'tioman_party_roster', columns:[t.rosterId,t.activityId], foreignColumns:[tiomanRosters.id,tiomanRosters.activityId] }),
+  index('tioman_parties_by_roster').on(t.rosterId),
   index('tioman_party_by_activity').on(t.activityId),
   check('tioman_party_intake', sql`${t.intakeChannel} IN ('website','whatsapp','walk_in','returning','other')`),
   check('tioman_party_contact', sql`btrim(${t.organiserName}) <> '' AND coalesce(nullif(btrim(${t.organiserEmail}),''),nullif(btrim(${t.organiserPhone}),'')) IS NOT NULL`),
   check('tioman_party_hold', sql`${t.holdStatus} IN ('quoted','held','released') AND (${t.holdStatus} <> 'held' OR (${t.shopHoldGranted} AND ${t.holdDeadline} IS NOT NULL))`),
   check('tioman_party_version', sql`${t.version} > 0`),
+])
+
+export const tiomanRosterPlaces = pgTable('tioman_roster_places', {
+  id: text('id').primaryKey(),
+  partyId: text('party_id').notNull().references(() => tiomanParties.id),
+  allocationOrder: bigserial('allocation_order', {mode:'bigint'}).notNull().unique(),
+  name: text('name'),
+  email: text('email'),
+  priceMinor: integer('price_minor').notNull(),
+  depositMinor: integer('deposit_minor').notNull(),
+}, t => [
+  index('tioman_roster_places_by_party').on(t.partyId),
+  check('tioman_roster_place_quote', sql`${t.priceMinor} > 0 AND ${t.depositMinor} BETWEEN 0 AND ${t.priceMinor}`),
 ])
 
 export const tiomanParticipants = pgTable('tioman_participants', {

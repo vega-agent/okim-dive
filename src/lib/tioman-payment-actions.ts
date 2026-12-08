@@ -20,6 +20,7 @@ import { localCalendarDate } from './payment-schedule'
 import { commitTiomanOutcome } from './tioman-completion'
 import { commitTiomanCancellation } from './tioman-cancellation-action'
 import { applyTiomanRosterPrice } from './tioman-roster-price'
+import { requireLinkedRosterOwner } from './tioman-roster-owner'
 import { documentNumber, verifiedDocumentOwner } from './tioman-documents'
 import { paymentFacts } from './tioman-document-format'
 import { queueTiomanDocument, deliverTiomanDocument } from './tioman-document-mail'
@@ -196,11 +197,13 @@ export async function recordTiomanPayment(form: FormData): Promise<TiomanPayment
         )
         if (available.status !== 'ready') throw new PaymentRejected(available)
         // Restore explicitly reconfirmed places before checking the next party's capacity.
-        if (party.holdStatus === 'released')
+        if (party.holdStatus === 'released') {
+          await requireLinkedRosterOwner(tx, Boolean(party.rosterId), actorId)
           await tx
             .update(tiomanParties)
             .set({ holdStatus: 'quoted', version: sql`${tiomanParties.version}+1` })
             .where(eq(tiomanParties.id, party.id))
+        }
       }
       const newlySecured = lines
         .filter(

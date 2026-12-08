@@ -11,17 +11,20 @@ import {
   tiomanInstructors as i,
   tiomanParticipants as d,
   tiomanParties as p,
+  tiomanRosters,
+  tiomanRosterPlaces,
 } from '@/db/schema'
 import { classAttendanceRecorded, tiomanAccountColumns } from './tioman-finance'
 import type { TiomanClaimInvitation } from './tioman-claim-mail'
 import { listTiomanDocuments } from './tioman-documents'
 import { tiomanDocumentMail as mail } from '@/db/schema'
+import { rosterPath } from './tioman-roster-link'
 import { localCalendarDate } from './payment-schedule'
 
 /** Called by the authenticated instructor portal after requirePortalSession. */
-export async function readTiomanPortal() {
+export async function readTiomanPortal(manageRosters = false) {
   if (!transactionDb) throw Error('Database unavailable')
-  const [instructors, activities, parties, participants, sources, visits, documents, documentMail] = await transactionDb.transaction(
+  const [instructors, activities, parties, participants, sources, visits, documents, documentMail, places] = await transactionDb.transaction(
     async (db) =>
       Promise.all([
         db.select({ id: i.id, name: i.name, isIris: i.isIris }).from(i).orderBy(desc(i.isIris), asc(i.name)),
@@ -46,6 +49,8 @@ export async function readTiomanPortal() {
             id: p.id,
             activityId: p.activityId,
             sourceInquiryId: p.sourceInquiryId,
+            rosterId: p.rosterId,
+            linkId: manageRosters ? tiomanRosters.linkId : sql<null>`null`,
             organiserName: p.organiserName,
             organiserEmail: p.organiserEmail,
             organiserPhone: p.organiserPhone,
@@ -55,6 +60,7 @@ export async function readTiomanPortal() {
             version: p.version,
           })
           .from(p)
+          .leftJoin(tiomanRosters, eq(tiomanRosters.id, p.rosterId))
           .orderBy(asc(p.organiserName), asc(p.id)),
         db
           .select({
@@ -119,6 +125,14 @@ export async function readTiomanPortal() {
           .orderBy(asc(visit.startDay), asc(visit.id)),
         listTiomanDocuments(db, {portal: true}),
         db.select({id: mail.id, status: mail.status, recipient: mail.recipient}).from(mail),
+        db.select({
+          id: tiomanRosterPlaces.id,
+          partyId: tiomanRosterPlaces.partyId,
+          name: manageRosters ? tiomanRosterPlaces.name : sql<null>`null`,
+          email: manageRosters ? tiomanRosterPlaces.email : sql<null>`null`,
+          priceMinor: tiomanRosterPlaces.priceMinor,
+          depositMinor: tiomanRosterPlaces.depositMinor,
+        }).from(tiomanRosterPlaces).orderBy(asc(tiomanRosterPlaces.allocationOrder)),
       ]),
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   )
@@ -141,10 +155,26 @@ export async function readTiomanPortal() {
     group.push({ ...diver, sources: byDiver.get(diver.id) ?? [], visits: visitsByDiver.get(diver.id) ?? [] })
     roster.set(diver.partyId, group)
   }
-  const groups = new Map<string, ((typeof parties)[number] & { participants: Diver[] })[]>()
-  for (const party of parties) {
+  const pendingByParty = new Map<string, typeof places>()
+  for (const place of places) {
+    const pending = pendingByParty.get(place.partyId) ?? []
+    pending.push(place)
+    pendingByParty.set(place.partyId, pending)
+  }
+  type Party = Omit<(typeof parties)[number], 'linkId'> & {
+    rosterUrl: string | null
+    pendingPlaces: typeof places
+    participants: Diver[]
+  }
+  const groups = new Map<string, Party[]>()
+  for (const { linkId, ...party } of parties) {
     const group = groups.get(party.activityId) ?? []
-    group.push({ ...party, participants: roster.get(party.id) ?? [] })
+    group.push({
+      ...party,
+      participants: roster.get(party.id) ?? [],
+      pendingPlaces: pendingByParty.get(party.id) ?? [],
+      rosterUrl: linkId && party.holdStatus !== 'released' ? new URL(rosterPath(linkId), process.env.AUTH_URL).href : null,
+    })
     groups.set(party.activityId, group)
   }
   const today = localCalendarDate(new Date(), 'Asia/Kuala_Lumpur')
@@ -153,7 +183,7 @@ export async function readTiomanPortal() {
       p.holdStatus === 'held' &&
       p.holdDeadline &&
       p.holdDeadline < today &&
-      roster.get(p.id)?.some((d) => !d.placeSecuredAt),
+      (pendingByParty.has(p.id) || roster.get(p.id)?.some((d) => !d.placeSecuredAt)),
   ).length
   const activityCards = activities.map((activity) => ({ ...activity, parties: groups.get(activity.id) ?? [] }))
   const pendingDivers = activityCards.reduce(
@@ -183,7 +213,7 @@ export async function readTiomanPortal() {
     0,
   )
   return {
-    instructors, documents, documentMail,
+    instructors, documents, documentMail, manageRosters,
     pendingDivers,
     overdueCount,
     today,

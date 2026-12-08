@@ -1,0 +1,120 @@
+.page {
+  min-height: 100svh;
+  padding: calc(80px + clamp(1.5rem, 5vh, 4rem)) 1rem 3rem;
+  background: #edf6f1 url('/assets/backgrounds/ocean/open-water-wash.webp') center / cover;
+}
+.card {
+  width: min(100%, 44rem);
+  margin-inline: auto;
+  border: 1px solid var(--whisper-border);
+  border-radius: 14px;
+  background: white;
+  box-shadow: var(--soft-shadow);
+  color: var(--ocean-deep);
+}
+.heading {
+  padding: 1.25rem clamp(1rem, 4vw, 2rem);
+  border-radius: 14px 14px 0 0;
+  background: rgba(168, 218, 220, 0.2);
+}
+.heading h1 {
+  margin: 0;
+  font-size: clamp(1.6rem, 4vw, 2.25rem);
+  font-weight: 500;
+}
+.body {
+  padding: 1.25rem clamp(1rem, 4vw, 2rem) 1.75rem;
+}
+.body p {
+  margin: 0 0 0.85rem;
+}
+.body p:last-child {
+  margin-bottom: 0;
+}
+.body h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.activity {
+  font-weight: 700;
+}
+.placeCount {
+  white-space: nowrap;
+}
+.form {
+  display: grid;
+  gap: 1.25rem;
+}
+.form p {
+  margin: 0;
+}
+.form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--whisper-border);
+}
+.form legend {
+  padding-right: 0.6rem;
+  font-weight: 700;
+}
+.form .quote {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-bottom: 0.75rem;
+  color: var(--ink-soft);
+  font-size: 0.94rem;
+}
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 1rem;
+}
+.fields label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--ocean-deep);
+}
+.fields input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid #82979d;
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+.fields input:focus-visible {
+  outline: 2px solid #457b9d;
+  outline-offset: 2px;
+}
+.form button {
+  justify-self: start;
+  min-height: 44px;
+}
+.error {
+  color: #96373d;
+}
+.locked {
+  margin: 0.5rem 0 1.25rem;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.locked span {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+@media (max-width: 600px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.7rem;
+  }
+  .form button {
+    width: 100%;
+  }
+}

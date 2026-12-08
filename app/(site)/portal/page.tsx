@@ -21,6 +21,7 @@ export const dynamic = 'force-dynamic'
 export default async function PortalPage() {
   await requirePortalSession()
   if (!db) throw new Error('Database unavailable')
+  const manageInvitations = Boolean(await registrationOwner())
   const [book, queue, ledger, customerRows, tripRows, settingRows, policyRows, messageRows, readRows, auditRows, tioman, guestMail, claims] = await Promise.all([
     readPaymentBooks({ instructor: true }), db.select({id:inquiries.id,name:inquiries.name,email:inquiries.email,whatsapp:inquiries.whatsapp,preferredDates:inquiries.preferredDates,groupSize:inquiries.groupSize,interest:inquiries.interest,interestDetail:inquiries.interestDetail,message:inquiries.message,status:inquiries.status,tripId:inquiries.tripId}).from(inquiries), db.select().from(pointsLedger),
     db.select({ id: customers.id, name: customers.name }).from(customers),
@@ -29,7 +30,7 @@ export default async function PortalPage() {
     db.select({ kind: policyVersions.kind, version: policyVersions.version, effectiveAt: policyVersions.effectiveAt, createdBy: policyVersions.createdBy }).from(policyVersions),
     db.select({ id: tripMessages.id, tripId: tripMessages.tripId }).from(tripMessages).where(isNull(tripMessages.deletedAt)),
     db.select({ messageId: messageReads.messageId, customerId: messageReads.customerId }).from(messageReads),
-    db.select().from(auditLog).orderBy(desc(auditLog.at),desc(auditLog.id)),readTiomanPortal(),
+    db.select().from(auditLog).orderBy(desc(auditLog.at),desc(auditLog.id)),readTiomanPortal(manageInvitations),
     db.select({ id: overseasGuestMail.id, bookingId: overseasGuestMail.bookingId, kind: overseasGuestMail.kind,
       status: overseasGuestMail.status, recipient: overseasGuestMail.recipient }).from(overseasGuestMail),
     db.select({ bookingId: overseasGuestClaims.bookingId, deadline: overseasGuestClaims.deadline }).from(overseasGuestClaims),
@@ -91,7 +92,7 @@ export default async function PortalPage() {
   const deadlines = new Map(claims.map(c => [c.bookingId, c.deadline]))
   const receiptCounts = new Map<string, number>()
   const data = {
-    manageInvitations:Boolean(await registrationOwner()),
+    manageInvitations,
     manifest: manifest.map(b => ({ ...b, guestMail: guestMail.filter(m => m.bookingId === b.id), claimDeadline: deadlines.get(b.id)?.toISOString(), redemption: redemptionFor(b), pendingChange:pendingChange(b.id,b.productId), customerName: (b.guestEmail ? String(b.declarations.name) : customerNames[b.customerId ?? '']) || b.id, tripTitle: tripTitles[b.productId] ?? null, sample: tripSample[b.productId] ?? false, holdExpiresAt: b.holdExpiresAt?.toISOString() ?? null, summary: summaries.get(b.id) ?? null,
       paymentToday: b.departureTimezone ? localCalendarDate(new Date(), b.departureTimezone) : null })),
     tioman,

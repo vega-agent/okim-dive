@@ -18,6 +18,16 @@ The coding sequence is [1. Booking and availability](../superpowers/plans/2026-1
 | 8. Award or claim | Use a matching verified Okim account or verify the recorded address by one calendar month after individual completion. | Credit a fully paid, completed diver once. Show Iris the claim-by date when an account is outstanding. Someone who completes later has their own deadline. Delegation and the identity of the payer do not change the award. |
 | 9. Book overseas | Use the same My Okim account when reserving a later scheduled overseas trip. | In the current overseas flow, Iris applies eligible points before recording the first payment. The discount reduces the final instalment. The exact course awards and future redemption policy belong to the later rewards discussion. |
 
+## Organiser roster link
+
+On 8 December, the owner confirmed that each organiser’s unlisted link covers exactly the number of places agreed with Iris. The organiser enters or confirms only their group’s divers, including when another group joins the same class. Any change in headcount goes back to Iris to check capacity and the quote.
+
+Once Iris allocates places to a group, those places stay with that group while the organiser fills in the names. Iris cannot offer the same places to another group during that hold. Adding divers requires Iris to approve the extra places and issue a new link.
+
+If the same group grows from three divers to four, Iris issues one replacement link for all four places. It keeps the names already entered and leaves the extra place ready to fill. Issuing the replacement closes the old link. A different organiser joining the same class receives a separate link for their own group.
+
+The organiser can enter or confirm diver details for the initial submission. A successful submission saves the roster directly into the places Iris allocated and makes it visible in her portal. After submission, only Iris can change a submitted name or email, even before the first payment. If Iris later adds a place, the organiser can fill the new place through the replacement link. Corrections to previously submitted divers still go through Iris.
+
 ## Receipts and individual invoices
 
 Issue one receipt per payment to the payer, including when one transfer covers several divers. Use the payer’s verified My Okim account for the receipt. If the payer has no matching verified account, email the receipt to Iris for forwarding.

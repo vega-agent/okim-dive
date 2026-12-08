@@ -1,9 +1,10 @@
-import { and, eq, inArray, ne, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { randomUUID } from 'crypto'
-import { auditLog, tiomanActivities, tiomanInstructors, tiomanParticipants, tiomanParties } from '@/db/schema'
+import { auditLog, tiomanActivities, tiomanInstructors, tiomanParticipants, tiomanParties, tiomanRosterPlaces, tiomanRosters } from '@/db/schema'
 import { checkInstructorDates, lockInstructorCalendar, type CalendarTransaction } from './instructor-availability'
 import { tiomanAccountColumns } from './tioman-finance'
 import { localCalendarDate } from './payment-schedule'
+import { requireLinkedRosterOwner } from './tioman-roster-owner'
 
 export { IRIS_INSTRUCTOR_ID } from './instructor-availability'
 export { tiomanKinds, tiomanChannels, type TiomanKind, type TiomanChannel, type CourseTiersMinor } from '@/db/schema'
@@ -45,14 +46,15 @@ export function tiomanHoldOverdue(party: Pick<typeof tiomanParties.$inferSelect,
 }
 
 export async function tiomanRosterSize(tx: CalendarTransaction, activityId: string, returningPartyId?: string) {
-  const live = ne(tiomanParties.holdStatus, 'released')
-  const included = returningPartyId === undefined ? live : or(live, eq(tiomanParties.id, returningPartyId))
-  const [roster] = await tx
-    .select({ count: sql<number>`count(*)::int` })
-    .from(tiomanParticipants)
-    .innerJoin(tiomanParties, eq(tiomanParticipants.partyId, tiomanParties.id))
-    .where(and(eq(tiomanParties.activityId, activityId), eq(tiomanParticipants.deliveryState,'active'), included))
-  return roster.count
+  const result = await tx.execute<{count:number}>(sql`
+    SELECT coalesce(sum(
+      (SELECT count(*) FROM tioman_participants d WHERE d.party_id=p.id AND d.delivery_state='active') +
+      (SELECT count(*) FROM tioman_roster_places s WHERE s.party_id=p.id)
+    ),0)::int AS count
+    FROM tioman_parties p WHERE p.activity_id=${activityId}
+      AND (p.hold_status <> 'released' OR p.id=${returningPartyId ?? null})
+  `)
+  return result.rows[0].count
 }
 
 // Plan 2 must call this in the same transaction as securing the party and
@@ -80,6 +82,7 @@ export async function updateTiomanPartyHold(tx: CalendarTransaction, input: {
   const row = await readPartyAssignment(tx,input.partyId)
   if (!row) return {status:'invalid',field:'partyId'} as const
   const {party,activity} = row
+  await requireLinkedRosterOwner(tx, Boolean(party.rosterId), actorId)
   if (party.version !== input.expectedVersion || (input.expectedActivityVersion !== undefined && activity.version !== input.expectedActivityVersion)) return {status:'stale'} as const
   if (party.holdStatus === 'released') return {status:'invalid',field:'holdStatus'} as const
   const extend = input.action === 'extend'
@@ -101,6 +104,10 @@ export async function updateTiomanPartyHold(tx: CalendarTransaction, input: {
       account.netReceivedMinor >= account.depositMinor).map(account => account.id)
     if (paidPlaces.length) await tx.update(tiomanParticipants).set({placeSecuredAt:new Date()})
       .where(inArray(tiomanParticipants.id,paidPlaces))
+  }
+  if (!extend && party.rosterId) {
+    await tx.delete(tiomanRosterPlaces).where(eq(tiomanRosterPlaces.partyId, party.id))
+    await tx.update(tiomanRosters).set({linkId:null}).where(eq(tiomanRosters.id, party.rosterId))
   }
   const [saved] = await tx.update(tiomanParties).set({
     holdStatus:extend ? 'held' : 'released', shopHoldGranted:extend, holdDeadline:extend ? input.deadline : null,

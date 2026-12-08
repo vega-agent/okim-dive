@@ -6,6 +6,7 @@ import {
   auditLog,
   tiomanActivities as activities,
   tiomanParticipants as participants,
+  tiomanParties,
   tiomanOutcomes as outcomes,
 } from '@/db/schema'
 import { documentNumber, verifiedDocumentOwner } from './tioman-documents'
@@ -14,6 +15,7 @@ import { kindLabels } from './tioman-options'
 import { deliverTiomanClaimInvitation } from './tioman-claim-mail'
 import { ensureTiomanEntitlement, reconcilePreviousDiverEmail } from './tioman-rewards'
 import { requireInstructor } from './portal-actions'
+import { requireLinkedRosterOwner } from './tioman-roster-owner'
 import { IRIS_INSTRUCTOR_ID, lockInstructorCalendar, type CalendarTransaction } from './instructor-availability'
 import { InvalidTiomanCash, tiomanAccountColumns } from './tioman-finance'
 import { localCalendarDate } from './payment-schedule'
@@ -116,6 +118,11 @@ export async function commitTiomanOutcome(form: FormData) {
         .where(and(eq(participants.id, participantId), eq(participants.activityId, activityId)))
         .for('update')
       if (!student) reject('participantId')
+      if (participantEmail && participantEmail !== student.email) {
+        const [party] = await tx.select({rosterId:tiomanParties.rosterId}).from(tiomanParties)
+          .where(eq(tiomanParties.id, student.partyId))
+        await requireLinkedRosterOwner(tx, Boolean(party?.rosterId), actorId)
+      }
       if (['completed', 'no_show'].includes(student.attendanceState)) reject('attendanceState')
       if (!['active', 'reschedule_required', 'partial_delivered'].includes(student.deliveryState))
         reject('deliveryState')

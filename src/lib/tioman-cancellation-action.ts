@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { transactionDb } from '@/db'
-import { tiomanActivities, tiomanDecisions, tiomanParticipants, tiomanParties } from '@/db/schema'
+import { tiomanActivities, tiomanDecisions, tiomanParticipants, tiomanParties, tiomanRosters } from '@/db/schema'
+import { requireLinkedRosterOwner } from './tioman-roster-owner'
 import { cancelPendingTiomanVisit, pendingTiomanVisit } from './tioman-visits'
 import { requireInstructor } from './portal-actions'
 import { lockInstructorCalendar } from './instructor-availability'
@@ -104,6 +105,7 @@ export async function commitTiomanCancellation(form: FormData) {
         )
         .for('update')
       if (!party) throw new InvalidTiomanCash('participantId')
+      await requireLinkedRosterOwner(tx, Boolean(party.rosterId), actorId)
       const [account] = await tx
         .select(tiomanAccountColumns)
         .from(tiomanParticipants)
@@ -149,7 +151,7 @@ export async function commitTiomanCancellation(form: FormData) {
           ),
         )
         .limit(1)
-      if (!remaining.length)
+      if (!remaining.length) {
         await tx
           .update(tiomanParties)
           .set({
@@ -159,6 +161,9 @@ export async function commitTiomanCancellation(form: FormData) {
             version: sql`${tiomanParties.version}+1`,
           })
           .where(eq(tiomanParties.id, party.id))
+        if (party.rosterId)
+          await tx.update(tiomanRosters).set({linkId:null}).where(eq(tiomanRosters.id, party.rosterId))
+      }
       const decisionId = randomUUID(),
         version = activity.version + 1
       await tx.insert(tiomanDecisions).values({

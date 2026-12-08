@@ -3,7 +3,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import type { TiomanChannel, TiomanKind } from '@/db/schema'
-import { saveTiomanBooking, changeTiomanHold, type TiomanResult } from '@/lib/tioman-booking-actions'
+import {
+  saveTiomanBooking,
+  changeTiomanHold,
+  manageTiomanRoster,
+  type TiomanResult,
+} from '@/lib/tioman-booking-actions'
 import type { PortalInquiry, TiomanActivity, TiomanParty, TiomanPortalData } from '@/lib/tioman-portal-data'
 import { courseTierDefaults, kindLabels, tiomanInquiryKind } from '@/lib/tioman-options'
 import type { Locale } from '@/lib/use-locale'
@@ -12,6 +17,7 @@ import TiomanOutcomes from './tioman-outcomes'
 import TiomanAdjustments from './tioman-adjustments'
 import TiomanPaymentForm from './tioman-payment-form'
 import PortalDialog from './portal-dialog'
+import TiomanRosterShare from './tioman-roster-share'
 
 type T = (en: string, zh: string) => string
 const translate =
@@ -34,7 +40,9 @@ const channelLabels: Record<TiomanChannel, [string, string]> = {
 }
 type Editor =
   | { mode: 'create'; source?: PortalInquiry }
-  | { mode: 'reschedule'; activity: TiomanActivity; party: TiomanParty }
+  | { mode: 'reschedule' | 'grow' | 'rotate'; activity: TiomanActivity; party: TiomanParty }
+  | { mode: 'correct'; activity: TiomanActivity; party: TiomanParty; diver: TiomanParty['participants'][number] }
+  | { mode: 'remove'; activity: TiomanActivity; party: TiomanParty; place: TiomanParty['pendingPlaces'][number] }
   | { mode: 'extend' | 'release'; activity: TiomanActivity; party: TiomanParty }
 const held = (p: TiomanParty, today: string, t: T) =>
   p.holdStatus === 'released'
@@ -44,14 +52,38 @@ const held = (p: TiomanParty, today: string, t: T) =>
       : p.holdDeadline && p.holdDeadline < today
         ? t('Hold overdue', '保留期限已过')
         : t('Space held', '已保留名额')
-const title = (editor: Editor, t: T) =>
-  editor.mode === 'create'
-    ? t('New Tioman booking', '新增刁曼岛预订')
-    : editor.mode === 'reschedule'
-      ? t('Edit class arrangements', '更改班次安排')
-      : editor.mode === 'release'
-        ? t('Release places', '释放名额')
-        : t('Set or extend hold', '设置或延长保留')
+const editorTitles: Record<Editor['mode'], [string, string]> = {
+  create: ['New Tioman booking', '新增刁曼岛预订'],
+  reschedule: ['Edit class arrangements', '更改班次安排'],
+  extend: ['Set or extend hold', '设置或延长保留'],
+  release: ['Release places', '释放名额'],
+  grow: ['Add places', '增加名额'],
+  rotate: ['Replace link', '更换链接'],
+  remove: ['Remove place', '移除名额'],
+  correct: ['Correct diver details', '更正潜水员资料'],
+}
+const title = (editor: Editor, t: T) => t(...editorTitles[editor.mode])
+
+function occupiedPlaces(activity: TiomanActivity) {
+  return activity.parties.reduce(
+    (sum, party) =>
+      party.holdStatus === 'released'
+        ? sum
+        : sum + party.pendingPlaces.length + party.participants.filter((d) => d.deliveryState === 'active').length,
+    0,
+  )
+}
+
+function organiserGroups(activity: TiomanActivity) {
+  const groups = new Map<string, TiomanParty[]>()
+  for (const party of activity.parties) {
+    const key = party.rosterId ?? party.id
+    const holds = groups.get(key) ?? []
+    holds.push(party)
+    groups.set(key, holds)
+  }
+  return Array.from(groups.values())
+}
 function activityLine(activity: TiomanActivity, t: T) {
   return [
     t(...kindLabels[activity.kind]),
@@ -91,7 +123,7 @@ export default function TiomanBookings({
   clearSource,
   locale,
 }: {
-  inviteRoster?: (source:import('./portal-divers').RosterInvite)=>void
+  inviteRoster?: (source: import('./portal-divers').RosterInvite) => void
   data: TiomanPortalData
   inquiries: PortalInquiry[]
   source: PortalInquiry | null
@@ -163,76 +195,161 @@ export default function TiomanBookings({
                     {a.privateGroup ? t('Private group', '私人团组') : t('Shared group', '可合班')} ·{' '}
                     {t('Capacity', '名额')} {a.capacity}
                   </p>
-                  {a.parties.map((p) => (
-                    <div key={p.id} className="tioman-party">
-                      <strong>{p.organiserName}</strong> · {t(...channelLabels[p.intakeChannel])}
-                      <p className="portal-trip-facts">
-                        {[p.organiserEmail, p.organiserPhone].filter(Boolean).join(' · ')}
-                      </p>
-                      <p>
-                        {p.participants.length > 0 && p.participants.every((d) => d.placeSecuredAt)
-                          ? t('Places confirmed', '名额已确认')
-                          : held(p, data.today, t)}
-                        {p.holdDeadline &&
-                          p.participants.some((d) => !d.placeSecuredAt) &&
-                          ' · ' + t('Deadline', '截止日期') + ' ' + p.holdDeadline}
-                      </p>
-                      <ul>
-                        {p.participants.map((d) => (
-                          <li key={d.id}>
-                            {d.name}
-                            {inviteRoster && <button className="btn btn-secondary btn-compact" onClick={()=>inviteRoster({source:'participant',id:d.id,email:d.email??''})}>{t('Invite to My Okim','邀请加入 My Okim')}</button>}
-                            {d.deliveryState !== 'active'
-                              ? ' · ' + t(deliveryLabels[d.deliveryState][0], deliveryLabels[d.deliveryState][1])
-                              : d.placeSecuredAt && ' · ' + t('Place confirmed', '名额已确认')}
-                            {d.email && ' · ' + d.email} · {t('Fee', '费用')} {money(d.feeMinor)} ·{' '}
-                            {t('Deposit', '订金')} {money(d.depositMinor)}
-                            <div>
-                              {t('Received', '已收')} {money(d.grossReceivedMinor)} · {t('Outstanding', '待收')}{' '}
-                              {money(d.outstandingMinor)}
-                            </div>
-                            {d.actualRefundsMinor > 0 && (
-                              <div>
-                                {t('Refunded', '已退')} {money(d.actualRefundsMinor)} · {t('Net received', '实收净额')}{' '}
-                                {money(d.netReceivedMinor)}
-                              </div>
+                  {organiserGroups(a).map((holds) => {
+                    const currentHold = holds.find(
+                      (p) => p.holdStatus === 'held' && p.holdDeadline && p.holdDeadline >= data.today,
+                    )
+                    const owner = currentHold ?? holds.find((p) => p.holdStatus !== 'released') ?? holds[0]
+                    const canManage = data.manageRosters && owner.holdStatus !== 'released'
+                    return (
+                      <div key={owner.rosterId ?? owner.id} className="tioman-party">
+                        <strong>{owner.organiserName}</strong> ·{' '}
+                        {t(...channelLabels[(holds.find((p) => p.sourceInquiryId) ?? owner).intakeChannel])}
+                        <p className="portal-trip-facts">
+                          {[owner.organiserEmail, owner.organiserPhone].filter(Boolean).join(' · ')}
+                        </p>
+                        {canManage && owner.rosterUrl && (
+                          <TiomanRosterShare key={owner.rosterUrl} url={owner.rosterUrl} locale={locale} />
+                        )}
+                        {canManage && (
+                          <div className="portal-trip-actions">
+                            {occupiedPlaces(a) < a.capacity && !a.attendanceRecorded && (
+                              <button
+                                className="btn btn-secondary btn-compact"
+                                onClick={() => setEditing({ mode: 'grow', activity: a, party: owner })}
+                              >
+                                {t(...editorTitles.grow)}
+                              </button>
                             )}
-                            {d.refundDueMinor > 0 && (
-                              <div>
-                                {t('Refund due', '应退')} {money(d.refundDueMinor)}
-                              </div>
+                            {currentHold && owner.rosterId && (
+                              <button
+                                className="btn btn-secondary btn-compact"
+                                onClick={() => setEditing({ mode: 'rotate', activity: a, party: owner })}
+                              >
+                                {t(...editorTitles.rotate)}
+                              </button>
                             )}
-                            <TiomanOutcomes
-                              activity={a}
-                              diver={d}
-                              today={data.today}
-                              instructors={data.instructors}
-                              locale={locale}
-                            />
-                            <TiomanAdjustments activity={a} diver={d} today={data.today} locale={locale} />
-                          </li>
+                          </div>
+                        )}
+                        {holds.map((p) => (
+                          <div key={p.id} className="tioman-hold">
+                            {holds.length > 1 && (
+                              <strong>
+                                {t('Places in this hold', '本次保留名额')} ·{' '}
+                                {p.pendingPlaces.length + p.participants.length}
+                              </strong>
+                            )}
+                            <p>
+                              {p.pendingPlaces.length === 0 &&
+                              p.participants.length > 0 &&
+                              p.participants.every((d) => d.placeSecuredAt)
+                                ? t('Places confirmed', '名额已确认')
+                                : held(p, data.today, t)}
+                              {p.holdDeadline &&
+                                (p.pendingPlaces.length > 0 || p.participants.some((d) => !d.placeSecuredAt)) &&
+                                ' · ' + t('Deadline', '截止日期') + ' ' + p.holdDeadline}
+                            </p>
+                            {p.pendingPlaces.length > 0 && p.holdStatus !== 'released' && (
+                              <p>
+                                {t('Places awaiting submission', '待提交的名额')} · {p.pendingPlaces.length}
+                              </p>
+                            )}
+                            <ul>
+                              {p.holdStatus !== 'released' &&
+                                p.pendingPlaces.map((place, index) => (
+                                  <li key={place.id}>
+                                    {place.name || t('Place', '名额') + ' ' + (index + 1)}
+                                    {place.email && ' · ' + place.email} · {t('Fee', '费用')} {money(place.priceMinor)}{' '}
+                                    · {t('Deposit', '订金')} {money(place.depositMinor)}
+                                    {canManage && (
+                                      <div>
+                                        <button
+                                          className="btn btn-secondary btn-compact"
+                                          onClick={() => setEditing({ mode: 'remove', activity: a, party: p, place })}
+                                        >
+                                          {t(...editorTitles.remove)}
+                                        </button>
+                                      </div>
+                                    )}
+                                  </li>
+                                ))}
+                              {p.participants.map((d) => (
+                                <li key={d.id}>
+                                  {d.name}
+                                  {inviteRoster && (
+                                    <button
+                                      className="btn btn-secondary btn-compact"
+                                      onClick={() =>
+                                        inviteRoster({ source: 'participant', id: d.id, email: d.email ?? '' })
+                                      }
+                                    >
+                                      {t('Invite to My Okim', '邀请加入 My Okim')}
+                                    </button>
+                                  )}
+                                  {d.deliveryState !== 'active'
+                                    ? ' · ' + t(deliveryLabels[d.deliveryState][0], deliveryLabels[d.deliveryState][1])
+                                    : d.placeSecuredAt && ' · ' + t('Place confirmed', '名额已确认')}
+                                  {d.email && ' · ' + d.email} · {t('Fee', '费用')} {money(d.feeMinor)} ·{' '}
+                                  {t('Deposit', '订金')} {money(d.depositMinor)}
+                                  <div>
+                                    {t('Received', '已收')} {money(d.grossReceivedMinor)} · {t('Outstanding', '待收')}{' '}
+                                    {money(d.outstandingMinor)}
+                                  </div>
+                                  {d.actualRefundsMinor > 0 && (
+                                    <div>
+                                      {t('Refunded', '已退')} {money(d.actualRefundsMinor)} ·{' '}
+                                      {t('Net received', '实收净额')} {money(d.netReceivedMinor)}
+                                    </div>
+                                  )}
+                                  {d.refundDueMinor > 0 && (
+                                    <div>
+                                      {t('Refund due', '应退')} {money(d.refundDueMinor)}
+                                    </div>
+                                  )}
+                                  {canManage && p.holdStatus !== 'released' && d.deliveryState === 'active' && (
+                                    <button
+                                      className="btn btn-secondary btn-compact"
+                                      onClick={() => setEditing({ mode: 'correct', activity: a, party: p, diver: d })}
+                                    >
+                                      {t(...editorTitles.correct)}
+                                    </button>
+                                  )}
+                                  <TiomanOutcomes
+                                    activity={a}
+                                    diver={d}
+                                    today={data.today}
+                                    instructors={data.instructors}
+                                    locale={locale}
+                                  />
+                                  <TiomanAdjustments activity={a} diver={d} today={data.today} locale={locale} />
+                                </li>
+                              ))}
+                            </ul>
+                            {(!p.rosterId || data.manageRosters) &&
+                              p.holdStatus !== 'released' &&
+                              (p.pendingPlaces.length > 0 || p.participants.some((d) => !d.placeSecuredAt)) && (
+                                <div className="portal-trip-actions">
+                                  <button
+                                    className="btn btn-secondary btn-compact"
+                                    onClick={() => setEditing({ mode: 'extend', activity: a, party: p })}
+                                  >
+                                    {t('Set or extend hold', '设置或延长保留')}
+                                  </button>
+                                  {p.participants.every((d) => d.grossReceivedMinor === 0) && (
+                                    <button
+                                      className="btn btn-secondary btn-compact"
+                                      onClick={() => setEditing({ mode: 'release', activity: a, party: p })}
+                                    >
+                                      {t('Release places', '释放名额')}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                          </div>
                         ))}
-                      </ul>
-                      {p.holdStatus !== 'released' && p.participants.some((d) => !d.placeSecuredAt) && (
-                        <div className="portal-trip-actions">
-                          <button
-                            className="btn btn-secondary btn-compact"
-                            onClick={() => setEditing({ mode: 'extend', activity: a, party: p })}
-                          >
-                            {t('Set or extend hold', '设置或延长保留')}
-                          </button>
-                          {p.participants.every((d) => d.grossReceivedMinor === 0) && (
-                            <button
-                              className="btn btn-secondary btn-compact"
-                              onClick={() => setEditing({ mode: 'release', activity: a, party: p })}
-                            >
-                              {t('Release places', '释放名额')}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                      </div>
+                    )
+                  })}
                   {a.parties.some((p) => p.participants.some((d) => d.sources.length > 0)) && (
                     <details className="portal-trip-manifest">
                       <summary>{t('Transfer receipts', '转账收据')}</summary>
@@ -345,8 +462,14 @@ const errors: Record<string, [string, string]> = {
     'Check the deadline. An extension must move an existing hold forward.',
     '请核对截止日期。延长保留时，新日期须晚于原有期限。',
   ],
-  organiserPhone: ['Enter the organiser’s WhatsApp number with + and the country code.', '请填写联系人的 WhatsApp 号码，包括加号和国家代码。'],
-  duplicateEmail: ['Each diver on this activity needs a different email address.', '同一活动中的每位潜水员须使用不同的邮箱。'],
+  organiserPhone: [
+    'Enter the organiser’s WhatsApp number with + and the country code.',
+    '请填写联系人的 WhatsApp 号码，包括加号和国家代码。',
+  ],
+  duplicateEmail: [
+    'Each diver on this activity needs a different email address.',
+    '同一活动中的每位潜水员须使用不同的邮箱。',
+  ],
   organiserName: ['Enter the organiser’s name.', '请输入联系人姓名。'],
   organiserEmail: ['Check the organiser’s email.', '请核对联系人的邮箱。'],
   participantEmail: ['Check the diver’s email.', '请核对潜水员的邮箱。'],
@@ -368,6 +491,8 @@ const errors: Record<string, [string, string]> = {
   ],
   shopConfirmed: ['Confirm the shop for these dates.', '请确认潜店已同意该日期安排。'],
   instructorConfirmed: ['Confirm the named instructor for these dates.', '请确认该教练已同意该日期安排。'],
+  rewardEmail: ['Review email corrections in the diver’s points details.', '请在该潜水员的积分详情中核对邮箱更正。'],
+  shopHoldGranted: ['Confirm that the shop granted the hold.', '请确认潜店已同意保留名额。'],
   shopHoldConfirmed: ['Confirm that the shop granted the hold.', '请确认潜店已同意保留名额。'],
 }
 function notice(result: TiomanResult | 'failed', t: T) {
@@ -423,27 +548,26 @@ function EditorForm({
   const [instructorRevision, setInstructorRevision] = useState(0)
   const [shopRevision, setShopRevision] = useState(0)
   const [deadlineRevision, setDeadlineRevision] = useState(0)
+  const [entryMode, setEntryMode] = useState('manual')
   const [divers, setDivers] = useState([{ id: 0, price: '' }])
   const nextDiver = useRef(1)
   const [result, setResult] = useState<TiomanResult | 'failed' | null>(null)
   const intent = useRef({ payload: '', key: '' })
   const alert = useRef<HTMLParagraphElement>(null)
-  const effectiveKind = selected?.kind ?? kind
-  const prospectiveCount =
-    divers.length +
-    (selected?.parties
-      .filter((p) => p.holdStatus !== 'released')
-      .flatMap((p) => p.participants)
-      .filter((d) => d.deliveryState === 'active').length ?? 0)
-  const joinFee = prospectiveTierMinor(selected?.courseTiersMinor ?? null, prospectiveCount)
+  const booking = editor.mode === 'create'
+  const growing = editor.mode === 'grow'
+  const byOrganiser = growing || entryMode === 'organiser'
+  const correctionReward = editor.mode === 'correct' ? editor.diver.reward : null
+  const correctEmailUnderPoints = Boolean(correctionReward?.deadline && correctionReward.points && !correctionReward.issuedTo)
+  const hold = editor.mode === 'extend' || editor.mode === 'release'
+  const pricedActivity = growing ? editor.activity : selected
+  const effectiveKind = pricedActivity?.kind ?? kind
+  const prospectiveCount = divers.length + (pricedActivity ? occupiedPlaces(pricedActivity) : 0)
+  const joinFee = prospectiveTierMinor(pricedActivity?.courseTiersMinor ?? null, prospectiveCount)
   const prospectiveFee = joinFee == null ? undefined : (joinFee / 100).toFixed(2)
-  const booking = editor.mode === 'create',
-    hold = editor.mode === 'extend' || editor.mode === 'release'
   const joinable = data.activities.filter((a) => {
-    const occupied = a.parties
-      .filter((p) => p.holdStatus !== 'released')
-      .reduce((sum, p) => sum + p.participants.filter((d) => d.deliveryState === 'active').length, 0)
-    return occupied > 0 && occupied < a.capacity
+    const occupied = occupiedPlaces(a)
+    return occupied > 0 && occupied < a.capacity && !(byOrganiser && a.attendanceRecorded)
   })
   useEffect(() => {
     if (result) alert.current?.focus()
@@ -457,12 +581,12 @@ function EditorForm({
     if (pending) return
     const form = new FormData(event.currentTarget)
     form.set('mode', selected ? 'join' : editor.mode)
-    if (booking) {
+    if (booking || growing) {
       const names = form.getAll('participantName'),
         emails = form.getAll('participantEmail'),
         prices = form.getAll('participantPrice'),
         deposits = form.getAll('participantDeposit')
-      const addresses = emails.map(address => String(address).trim().toLowerCase())
+      const addresses = emails.map((address) => String(address).trim().toLowerCase()).filter(Boolean)
       if (new Set(addresses).size !== addresses.length) {
         setResult({ status: 'invalid', field: 'duplicateEmail' })
         return
@@ -484,14 +608,15 @@ function EditorForm({
         form.set('activityId', selected.id)
         form.set('expectedVersion', String(selected.version))
       }
-    } else {
+    }
+    if (editor.mode !== 'create') {
+      form.set('action', editor.mode)
+      if (editor.mode === 'remove') form.set('placeId', editor.place.id)
+      if (editor.mode === 'correct') form.set('participantId', editor.diver.id)
       form.set('activityId', editor.activity.id)
       form.set('partyId', editor.party.id)
       form.set('expectedVersion', String(hold ? editor.party.version : editor.activity.version))
-      if (hold) {
-        form.set('action', editor.mode)
-        form.set('expectedActivityVersion', String(editor.activity.version))
-      }
+      if (hold) form.set('expectedActivityVersion', String(editor.activity.version))
     }
     const payload = JSON.stringify(Array.from(form.entries()))
     if (intent.current.payload !== payload) intent.current = { payload, key: crypto.randomUUID() }
@@ -499,7 +624,9 @@ function EditorForm({
     setPending(true)
     setResult(null)
     try {
-      const response = await (hold ? changeTiomanHold : saveTiomanBooking)(form)
+      const action =
+        booking || editor.mode === 'reschedule' ? saveTiomanBooking : hold ? changeTiomanHold : manageTiomanRoster
+      const response = await action(form)
       if (response.status === 'saved') {
         onSave()
         router.refresh()
@@ -523,7 +650,7 @@ function EditorForm({
       {activity && (
         <p className="portal-dialog-context span-2">
           {activityLine(activity, t)}
-          {hold && ' · ' + editor.party.organiserName}
+          {editor.mode !== 'create' && editor.mode !== 'reschedule' && ' · ' + editor.party.organiserName}
         </p>
       )}
       {booking && (
@@ -558,7 +685,14 @@ function EditorForm({
           </label>
           <label>
             {t('Organiser’s WhatsApp (with country code)', '联系人 WhatsApp 号码（含国家代码）')}
-            <input type="tel" name="organiserPhone" required placeholder="+60…" defaultValue={source?.whatsapp ?? ''} maxLength={60} />
+            <input
+              type="tel"
+              name="organiserPhone"
+              required
+              placeholder="+60…"
+              defaultValue={source?.whatsapp ?? ''}
+              maxLength={60}
+            />
           </label>
           {joinable.length > 0 && (
             <label className="span-2">
@@ -621,7 +755,7 @@ function EditorForm({
           )}
         </>
       )}
-      {!hold && !selected && (
+      {(booking || editor.mode === 'reschedule') && !selected && (
         <>
           {activity?.attendanceRecorded && (
             <p className="span-2">
@@ -737,9 +871,34 @@ function EditorForm({
           )}
         </>
       )}
-      {booking && (
+      {(booking || growing) && (
         <>
-          {!selected && courseTierDefaults[kind] && (
+          {booking && data.manageRosters && (
+            <label className="span-2">
+              {t('Who will fill in the roster?', '由谁填写名单？')}
+              <select name="entryMode" value={entryMode} onChange={(e) => {
+                setEntryMode(e.target.value)
+                if (e.target.value === 'organiser' && selected?.attendanceRecorded) setSelected(null)
+              }}>
+                <option value="manual">{t('I’ll enter the divers', '我来填写潜水员资料')}</option>
+                <option value="organiser">{t('Send the organiser a private link', '发专用链接给联系人填写')}</option>
+              </select>
+            </label>
+          )}
+          {byOrganiser && (
+            <p className="portal-hint span-2">
+              {growing
+                ? t(
+                    'A new link will include the whole group. Previously submitted divers stay on the roster.',
+                    '新链接将包含整组名单，并保留已提交的潜水员资料。',
+                  )
+                : t(
+                    'Add one place per diver. You can leave names and emails for the organiser.',
+                    '为每位潜水员添加一个名额。姓名和邮箱可留给联系人填写。',
+                  )}
+            </p>
+          )}
+          {booking && !selected && courseTierDefaults[kind] && (
             <details className="span-2" key={kind}>
               <summary>{t('Agreed course rates by group size', '按人数商定的课程价格')}</summary>
               {courseTierDefaults[kind]!.map((rate, i) => (
@@ -757,15 +916,15 @@ function EditorForm({
             return (
               <fieldset className="tioman-diver span-2" key={d.id}>
                 <legend>
-                  {t('Diver', '潜水员')} {index + 1}
+                  {byOrganiser ? t('Place', '名额') : t('Diver', '潜水员')} {index + 1}
                 </legend>
                 <label>
                   {t('Participant name', '参与者姓名')}
-                  <input name="participantName" required maxLength={200} />
+                  <input name="participantName" required={!byOrganiser} maxLength={200} />
                 </label>
                 <label>
                   {t('Diver’s own email', '潜水员本人邮箱')}
-                  <input name="participantEmail" type="email" required maxLength={254} />
+                  <input name="participantEmail" type="email" required={!byOrganiser} maxLength={254} />
                 </label>
                 <label>
                   {t('Quoted fee (RM)', '报价（RM）')}
@@ -809,7 +968,7 @@ function EditorForm({
                       setShopRevision((n) => n + 1)
                     }}
                   >
-                    {t('Remove diver', '移除此人')}
+                    {byOrganiser ? t('Remove place', '移除名额') : t('Remove diver', '移除此人')}
                   </button>
                 )}
               </fieldset>
@@ -825,7 +984,7 @@ function EditorForm({
                 setDivers((rows) => [...rows, { id, price: '' }])
               }}
             >
-              {t('Add diver', '添加潜水员')}
+              {byOrganiser ? t('Add another place', '再加一个名额') : t('Add diver', '添加潜水员')}
             </button>
           </div>
           <p className="portal-hint span-2">
@@ -844,9 +1003,66 @@ function EditorForm({
               onChange={() => setDeadlineRevision((n) => n + 1)}
             />
           </label>
-          <Check name="shopHoldGranted" key={'grant' + shopRevision + '-' + deadlineRevision + (selected?.id ?? '')}>
+          {growing &&
+            editor.activity.privateGroup &&
+            editor.activity.parties.some(
+              (p) => p.holdStatus !== 'released' && (p.rosterId ?? p.id) !== (editor.party.rosterId ?? editor.party.id),
+            ) && (
+              <Check name="privateConsent" key={'grow-consent' + shopRevision} required>
+                {t('The private group agreed to share this class.', '私人团组已同意合班。')}
+              </Check>
+            )}
+          <Check
+            required={byOrganiser}
+            name={growing ? 'extraSpace' : 'shopHoldGranted'}
+            key={'grant' + shopRevision + '-' + deadlineRevision + (selected?.id ?? '')}
+          >
             {t('The shop will hold these places until the deadline.', '潜店同意保留名额至该期限。')}
           </Check>
+        </>
+      )}
+      {editor.mode === 'rotate' && (
+        <p className="portal-hint span-2">
+          {t(
+            'The current link will close. Share the new link with the organiser.',
+            '原链接将关闭。请将新链接发给联系人。',
+          )}
+        </p>
+      )}
+      {editor.mode === 'remove' && (
+        <p className="portal-hint span-2">
+          {editor.place.name && <strong>{editor.place.name} · </strong>}
+          {t(
+            'Release this unsubmitted place? The current roster link will close.',
+            '确定释放这个尚未提交的名额吗？原名单链接将关闭。',
+          )}
+        </p>
+      )}
+      {editor.mode === 'correct' && (
+        <>
+          <label>
+            {t('Participant name', '参与者姓名')}
+            <input name="name" required maxLength={200} defaultValue={editor.diver.name} />
+          </label>
+          <label>
+            {t('Diver’s own email', '潜水员本人邮箱')}
+            <input
+              name="email"
+              type="email"
+              required
+              maxLength={254}
+              defaultValue={editor.diver.email ?? ''}
+              readOnly={correctEmailUnderPoints}
+            />
+          </label>
+          {correctEmailUnderPoints && (
+            <p className="portal-hint span-2">
+              {t(
+                'Review email corrections under this diver’s points details.',
+                '请在该潜水员的积分详情中核对邮箱更正。',
+              )}
+            </p>
+          )}
         </>
       )}
       {editor.mode === 'extend' && (
@@ -866,11 +1082,20 @@ function EditorForm({
           </Check>
         </>
       )}
+      {hold && (
+        <p className="portal-trip-facts span-2">
+          {t('Places in this hold', '本次保留名额')} ·{' '}
+          {editor.party.pendingPlaces.length + editor.party.participants.length}
+          {editor.party.holdDeadline && ' · ' + t('Deadline', '截止日期') + ' ' + editor.party.holdDeadline}
+          {editor.party.participants.length > 0 &&
+            ' · ' + editor.party.participants.map((diver) => diver.name).join(', ')}
+        </p>
+      )}
       {editor.mode === 'release' && (
         <p className="portal-hint span-2">
           {t(
-            'Release this party’s places? A later payment will require a fresh availability check.',
-            '确定释放该组的名额吗？后续收款前需重新确认名额。',
+            'Release the places in this hold? A later payment will require a fresh availability check.',
+            '确定释放本次保留的名额吗？后续收款前需重新确认名额。',
           )}
         </p>
       )}
@@ -879,7 +1104,9 @@ function EditorForm({
           {t('Cancel', '取消')}
         </button>
         <button
-          className={'btn ' + (editor.mode === 'release' ? 'btn-danger-solid' : 'btn-primary')}
+          className={
+            'btn ' + (editor.mode === 'release' || editor.mode === 'remove' ? 'btn-danger-solid' : 'btn-primary')
+          }
           disabled={
             pending || (result !== null && result !== 'failed' && ['stale', 'converted'].includes(result.status))
           }
@@ -888,8 +1115,8 @@ function EditorForm({
             ? t('Saving…', '保存中…')
             : booking
               ? t('Save booking', '保存预订')
-              : editor.mode === 'release'
-                ? t('Release places', '释放名额')
+              : ['grow', 'rotate', 'remove', 'release'].includes(editor.mode)
+                ? title(editor, t)
                 : t('Save changes', '保存更改')}
         </button>
       </div>

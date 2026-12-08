@@ -4,6 +4,16 @@ const nextConfig = {
   // Portability rule (MVP-SPEC §2): host swap must stay a config change.
   serverExternalPackages: ['ws', '@neondatabase/serverless'],
   outputFileTracingIncludes: { '/trips': ['./data/trips/**'] },
+  async headers() {
+    return [{
+      source: '/tioman/roster',
+      headers: [
+        { key: 'Cache-Control', value: 'private, no-store' },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+      ],
+    }]
+  },
 }
 
 module.exports = (phase) => {

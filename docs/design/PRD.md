@@ -339,7 +339,7 @@ Defined by [MVP-SPEC](MVP-SPEC.md). Current implementation and release gaps are 
 - M5/M6 portal, My Okim, Trip Messages and policy surfaces are implemented with subsequent changes through #46. This does not certify every acceptance criterion or the current full suite.
 - Staged overseas bookings reserve a place and confirm it on full payment of deposit 1. Locally, a guest can book without My Okim. Receipts go to Iris as she records payments and the invoice goes to Iris at individual completion. Eligible guests have one calendar month in Malaysia time to verify their booking email and claim points. [Implementation and verification](../STATUS.md#overseas-guest-booking).
 - M7 hardening/cutover remains open, including the legacy Vercel config and production readiness review. No deployment authorization is implied.
-- Tioman group self-entry through a shared booking link remains separate. The local portal already supports Iris entering Tioman bookings. Online payments and uploads remain deferred.
+- For a Tioman booking, Iris can enter the divers herself or allocate places and privately invite one organiser to fill in their own group. The [approved organiser workflow](../superpowers/specs/2026-12-08-tioman-organiser-roster-design.md) is implemented locally. Online payments and uploads remain deferred.
 
 ---
 
