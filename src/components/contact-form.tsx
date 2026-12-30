@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { focusFormResult } from '@/lib/focus-form-result'
 import { useRouter } from 'next/navigation'
 import { submitInquiry, type InquiryResult } from '@/lib/contact-action'
 import { courseOptions, type ContactTripOption } from '@/lib/contact-options'
@@ -17,7 +18,7 @@ export default function ContactForm({ initialInterest, trips, withdrawn }: Conta
   const locale = useLocale()
   const [interest, setInterest] = useState(initialInterest)
   const [withdrawnInterest, setWithdrawnInterest] = useState('')
-  const [state, setState] = useState<'idle' | InquiryResult['status']>(withdrawn ? 'withdrawn' : 'idle')
+  const [state, setState] = useState<'idle' | 'another' | InquiryResult['status']>(withdrawn ? 'withdrawn' : 'idle')
   const [pending, setPending] = useState(false)
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -50,8 +51,8 @@ export default function ContactForm({ initialInterest, trips, withdrawn }: Conta
   if (state === 'success') {
     return (
       <div className="form-success" role="status">
-        <p>Thank you. Your enquiry has been received — we will reply by email.</p>
-        <button type="button" className="btn btn-primary" onClick={() => setState('idle')}>Send another enquiry</button>
+        <p ref={focusFormResult} tabIndex={-1}>Thank you. Your enquiry has been received — we will reply by email.</p>
+        <button type="button" className="btn btn-primary" onClick={() => setState('another')}>Send another enquiry</button>
       </div>
     )
   }
@@ -61,7 +62,7 @@ export default function ContactForm({ initialInterest, trips, withdrawn }: Conta
       <input type="hidden" name="locale" defaultValue="en" />
       <div className="form-group">
         <label htmlFor="name">Full Name *</label>
-        <input type="text" id="name" name="name" autoComplete="name" required />
+        <input autoFocus={state === 'another'} type="text" id="name" name="name" autoComplete="name" required />
       </div>
       <div className="form-group">
         <label htmlFor="email">Email Address *</label>
@@ -118,8 +119,8 @@ export default function ContactForm({ initialInterest, trips, withdrawn }: Conta
       <div className="form-group form-consent">
         <label><input type="checkbox" name="consent" required /> I agree to Okim Dive using the information I provide to respond to this enquiry. *</label>
       </div>
-      {state === 'error' && (
-        <p className="form-status form-status-error" role="alert">Your enquiry could not be sent. Please try again, or contact us directly.</p>
+      {state === 'error' && !pending && (
+        <p className="form-status form-status-error" role="alert" ref={focusFormResult} tabIndex={-1}>Your enquiry could not be sent. Please try again, or contact us directly.</p>
       )}
       <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? 'Sending…' : 'Send Enquiry'}</button>
     </form>

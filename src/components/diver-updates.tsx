@@ -47,7 +47,7 @@ export default function DiverUpdates({ alerts }: { alerts: Alert[] }) {
       {a.action.startsWith('booking_acknowledgment')
         ? <p>{t('The booking is saved. Contact the diver directly if they need their payment schedule.', '预订已保存。如潜水员需要付款安排，请直接联系对方。')}</p>
         : a.action === 'diver_eligibility_review_required'
-        ? <p>{t('Certification and logged dives changed; eligibility pending Iris review.', '认证与累计潜水次数已变更，等待 Iris 审核。')}</p>
+        ? <p>{t('Certification and logged dives changed. Okim Dive will review your eligibility.', '认证与累计潜水次数已变更，等待 Okim Dive 审核。')}</p>
         : a.action === 'diver_declarations_changed'
           ? <p>{t('Certification or dive count updated; upcoming booking declarations refreshed. Self-declared under the truthfulness disclaimer.', '认证或潜水次数已更新；即将出行的预订申报资料已同步。资料按真实性声明由潜水员自行申报。')}</p>
           : <>

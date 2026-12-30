@@ -31,10 +31,12 @@ const isBullet = (l: string) => /^-\s/.test(l)
 const isNumbered = (l: string) => /^\d+\.\s/.test(l)
 const headLike = (l: string) => l.length <= 60 && !/[.!?。！？:]$/.test(l)
 
-function Blocks({ text }: { text: string }) {
-  const blocks = text.split(/\n{2,}/).map(b => b.split('\n').map(l => l.trim()).filter(Boolean)).filter(b => b.length)
-  return <>{blocks.map((lines, bi) => {
-    if (lines.length === 1 && /—\s*Okim Dive$/i.test(lines[0])) return null
+export function PolicyBlocks({ text, heading: Heading = 'h2' }: { text: string; heading?: 'h2' | 'h3' }) {
+  const firstLine = text.split('\n', 1)[0]
+  const notice = /demo wording|private pilot|演示措辞|内部试用/i.test(firstLine) ? firstLine : ''
+  const blocks = text.slice(notice.length).trim().split(/\n{2,}/).map(b => b.split('\n').map(l => l.trim()).filter(Boolean)).filter(b => b.length)
+  const sections = blocks.map((lines, bi) => {
+    if (bi === 0 && lines.length === 1 && /^(Refunds|Terms of Booking|Privacy Policy|退款政策|预订条款|隐私政策)\s*—\s*Okim Dive$/i.test(lines[0])) return null
     const nodes: ReactNode[] = []
     let heading: string | null = null
     let i = 0
@@ -56,30 +58,32 @@ function Blocks({ text }: { text: string }) {
         nodes.push(<p key={nodes.length}>{run.map((l, j) => <span key={j}>{l}{j < run.length - 1 && <br />}</span>)}</p>)
       }
     }
-    if (heading) return <section key={bi} className="policy-section"><h2>{heading}</h2>{nodes}</section>
+    if (heading) return <section key={bi} className="policy-section"><Heading>{heading}</Heading>{nodes}</section>
     return <div key={bi}>{nodes}</div>
-  })}</>
+  })
+  return <>
+    {notice && <p className="policy-notice" role="note">{notice}</p>}
+    {sections}
+  </>
 }
 
 export default function PolicyView({ kind, version, effectiveAt, bodyEn, bodyZh }: Props) {
   const locale: Locale = useLocale()
   const t = (en: string, zh: string) => locale === 'zh' ? zh : en
   const body = pick(locale, bodyEn, bodyZh)
-  const firstBlock = body.split(/\n{2,}/)[0] ?? ''
-  const isDemoNotice = /demo wording|演示措辞/i.test(firstBlock)
-  const date = new Date(effectiveAt).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  // Match the policy editor and portal even when the visitor's local day differs.
+  const date = new Date(effectiveAt).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
   const others = (Object.keys(titles) as (keyof typeof titles)[]).filter(k => k !== kind)
 
   return <article className="policy-doc" data-locale-managed>
     <h1>{t(titles[kind].en, titles[kind].zh)}</h1>
     <p className="policy-meta">{t(`Version ${version} · effective`, `版本 ${version} · 生效日期`)} {date}</p>
-    {isDemoNotice && <p className="policy-notice" role="note">{firstBlock}</p>}
     <div className="policy-body">
-      <Blocks text={isDemoNotice ? body.slice(firstBlock.length).replace(/^\n+/, '') : body} />
+      <PolicyBlocks text={body} />
     </div>
     <nav className="policy-links" aria-label={t('Related policies', '相关政策')}>
       {others.map(k => <a key={k} href={`/${k === 'refund' ? 'refund-policy' : k}`}>{t(titles[k].en, titles[k].zh)}</a>)}
-      <a href="/contact">{t('Questions? Contact Iris', '有疑问？联系 Iris')}</a>
+      <a href="/contact">{t('Questions? Contact Okim Dive', '有疑问？联系 Okim Dive')}</a>
     </nav>
   </article>
 }

@@ -472,7 +472,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
         <dl className="portal-declarations-grid">{Object.entries(dialog.booking.declarations).map(([k, v]) => <div key={k}><dt>{k === 'medical' && typeof v === 'boolean'
           ? t('Agreed to complete a medical self-declaration', '已同意填写健康自我申报')
           : declarationLabels[k] ? t(declarationLabels[k][0], declarationLabels[k][1]) : k}</dt><dd>{declarationValue(v)}</dd></div>)}</dl>
-        <p className="portal-fineprint">{t('Self-declared by the diver under the truthfulness disclaimer — true, complete and accurate at registration; the diver must tell Iris immediately on change.', '由潜水员按真实性声明自行申报——登记时真实、完整、准确；如有变更须立即告知 Iris。')}</p>
+        <p className="portal-fineprint">{t('Self-declared by the diver under the truthfulness disclaimer — true, complete and accurate at registration; the diver must tell Okim Dive immediately on change.', '由潜水员按真实性声明自行申报——登记时真实、完整、准确；如有变更须立即告知 Okim Dive。')}</p>
       </div>}
       {dialog?.kind === 'equipment' && <div>
         {dialogContext(dialog.booking)}

@@ -1,3 +1,4 @@
+import { acceptBookingPolicy } from './support/accept-booking-policy.mjs'
 import { scheduledTripTest } from './support/scheduled-trip.mjs'
 import { expect } from '@playwright/test';
 import { config } from 'dotenv';
@@ -23,6 +24,7 @@ async function login(page, email, tripSlug) {
 // blocked on heavy test days (delivery itself was verified live in M4).
 async function sendLinkWithName(page, email, name, tripSlug) {
   await page.goto(`/book/${tripSlug}`);
+  await page.locator('.checkout-login summary').click();
   await page.fill('#booking-email', email);
   await page.click('.booking-card button[type="submit"]');
   await expect(page.locator('#booking-name')).toBeVisible();
@@ -34,7 +36,7 @@ async function sendLinkWithName(page, email, name, tripSlug) {
 async function bookWithName(page, name) {
   await page.fill('#b-name', name);
   await page.selectOption('select[name="cert_agency"]', 'PADI');
-  await page.getByRole('button',{name:'Bring all',exact:true}).click();
+  await page.getByRole('radio',{name:'Bring all',exact:true}).click();
   await page.selectOption('select[name="cert_level"]', 'Open Water');
   await page.fill('#b-dives', '25');
   await page.check('input[name="insurance"]');
@@ -42,8 +44,7 @@ async function bookWithName(page, name) {
   await page.fill('#b-emergency-name', 'Emergency Contact');
   await page.fill('#b-emergency-phone', '+60 12 000 0000');
   await page.fill('#b-dob', '1990-05-15');
-  await page.locator('.booking-policy summary').click();
-  await page.check('input[name="accept_policy"]');
+  await acceptBookingPolicy(page, { viaButton: true });
   await page.check('input[name="accept_deposits"]');
   await page.click('.booking-card button[type="submit"]');
   await expect(page.locator('.booking-id')).toBeVisible();
@@ -96,6 +97,7 @@ test('name captured at the email step: creation applies it, collisions block the
     const anonA = await browser.newContext();
     const anonAPage = await anonA.newPage();
     await anonAPage.goto(`/book/${tripSlug}`);
+    await anonAPage.locator('.checkout-login summary').click();
     await anonAPage.fill('#booking-email', emailA);
     await anonAPage.click('.booking-card button[type="submit"]');
     await expect(anonAPage.locator('#booking-name')).toBeVisible();
@@ -154,6 +156,7 @@ test('email-step name field and fallback card render bilingual with overflow and
     await page.evaluate(() => localStorage.setItem('okim-language', 'zh'));
     await page.reload({ waitUntil: 'load' });
     await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
+    await page.locator('.checkout-login summary').click();
     await page.fill('#booking-email', email);
     await page.click('.booking-card button[type="submit"]');
     await expect(page.locator('label[for="booking-name"]')).toHaveText('你的称呼 *');

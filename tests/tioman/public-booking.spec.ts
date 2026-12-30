@@ -1,3 +1,4 @@
+import { acceptBookingPolicy } from '../support/accept-booking-policy.mjs'
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
@@ -100,13 +101,14 @@ test('legacy checkout is closed, its receipt survives and an ordinary departure 
     expect((await page.goto('/book/'+retired))?.status()).toBe(404)
     await page.goto('/trips/'+id)
     await page.getByRole('link',{name:'Book this trip'}).click()
-    await expect(page.locator('#booking-email')).toBeVisible()
+    await expect(page.locator('#guest-email')).toBeVisible()
+    await page.locator('.checkout-login summary').click()
 
     // The guest opened the form before Iris retired the offer.
     const guestEmail = id+'@example.com'
     await page.locator('#booking-email').fill(guestEmail)
     await tx.query("update trips set sales_mode='on_demand' where id=$1",[id])
-    await page.locator('.booking-card button[type=submit]').click()
+    await page.locator('.checkout-login button[type=submit]').click()
     await expect(page.locator('.booking-card [role=alert]')).toBeVisible()
     expect((await tx.query('select email from signup_names where email=$1',[guestEmail])).rowCount).toBe(0)
     expect((await tx.query('select identifier from verification_tokens where identifier=$1',[guestEmail])).rowCount).toBe(0)
@@ -127,13 +129,20 @@ test('legacy checkout is closed, its receipt survives and an ordinary departure 
     await page.goto('/book/'+id)
     await page.locator('[name=cert_agency]').selectOption('PADI')
     await page.locator('[name=cert_level]').selectOption('Open Water')
-    await page.getByRole('button',{name:'Bring all',exact:true}).click()
+    await page.getByRole('radio',{name:'Bring all',exact:true}).click()
     await page.locator('#b-dives').fill('30')
     await page.locator('#b-emergency-name').fill('Emergency contact')
     await page.locator('#b-emergency-phone').fill('12345678')
     await page.locator('#b-dob').fill('1990-01-01')
+    await page.locator('.nav-menu a[href="/trips"]').click()
+    await page.waitForURL('**/trips')
+    await page.goBack()
+    await expect(page.locator('#b-emergency-name')).toHaveValue('Emergency contact')
+    await expect(page.locator('#b-dives')).toHaveValue('30')
     await expect(page.locator('[name=insurance]')).toHaveCount(0)
-    for (const key of ['medical','accept_policy','accept_deposits']) await page.locator('[name='+key+']').check()
+    await page.locator('[name=medical]').check()
+    await acceptBookingPolicy(page)
+    await page.locator('[name=accept_deposits]').check()
     // A fully valid booking form can outlive its offer. Recheck inside the reservation transaction.
     await tx.query("update trips set sales_mode='historical_demo' where id=$1",[id])
     const reserve = page.locator('.booking-card button[type=submit]')
@@ -150,7 +159,7 @@ test('legacy checkout is closed, its receipt survives and an ordinary departure 
     await myOkim.click()
     await expect(page.locator('#my-panel-upcoming')).toContainText(booked[0].id)
     const memberBooking = page.locator('.my-booking-group').filter({hasText:booked[0].id})
-    await expect(memberBooking.getByText('Contact Iris for the receiving account details before transferring.',{exact:true})).toBeVisible()
+    await expect(memberBooking.getByText('Contact Okim Dive for the receiving account details before transferring.',{exact:true})).toBeVisible()
   } finally {
     await tx.query('rollback')
     try {

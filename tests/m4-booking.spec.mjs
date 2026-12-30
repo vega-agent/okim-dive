@@ -1,3 +1,4 @@
+import { acceptBookingPolicy } from './support/accept-booking-policy.mjs'
 import { scheduledTripTest } from './support/scheduled-trip.mjs'
 import { expect } from '@playwright/test';
 import { config } from 'dotenv';
@@ -29,7 +30,7 @@ async function signInViaCallback(page, email, callbackUrl) {
 async function fillDeclarations(page, { name = 'M4 E2E Diver', zh = false } = {}) {
   await page.fill('#b-name', name);
   await page.selectOption('select[name="cert_agency"]', 'PADI');
-  await page.getByRole('button',{name:zh ? '全部自带' : 'Bring all',exact:true}).click();
+  await page.getByRole('radio',{name:zh ? '全部自带' : 'Bring all',exact:true}).click();
   await page.selectOption('select[name="cert_level"]', 'Open Water');
   await page.fill('#b-dives', '25');
   await page.check('input[name="insurance"]');
@@ -37,9 +38,7 @@ async function fillDeclarations(page, { name = 'M4 E2E Diver', zh = false } = {}
   await page.fill('#b-emergency-name', 'Emergency Contact');
   await page.fill('#b-emergency-phone', '+60 12 000 0000');
   await page.fill('#b-dob', '1990-05-15');
-  await page.locator('.booking-policy summary').click();
-  await expect(page.locator('.booking-policy-body').first()).toContainText(zh ? '退款政策' : 'Refunds');
-  await page.check('input[name="accept_policy"]');
+  await acceptBookingPolicy(page, { viaButton: true, refund: zh ? /退款/ : /refund/i });
   await page.check('input[name="accept_deposits"]');
 }
 
@@ -88,7 +87,7 @@ test('full booking journey: magic-link sign-in, declarations, reservation and co
   const email = `m4-e2e-${Date.now()}-${testInfo.project.name}@example.com`;
   try {
     await page.goto(`/book/${tripSlug}`);
-    await expect(page.locator('#booking-email')).toBeVisible();
+    await expect(page.locator('#guest-email')).toBeVisible();
     // Email-budget (owner-approved 2026-11-21): the EN success path + real Resend
     // send is covered by the rl-ok desktop canary (tests/rate-limit.spec.mjs).
     // Here we sign in via the token-insert callback (zero sends) and use the
@@ -147,7 +146,7 @@ test('booking journey works in Chinese and records locale', async ({ page, tripS
     await page.evaluate(() => localStorage.setItem('okim-language', 'zh'));
     await page.reload({ waitUntil: 'load' });
     await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
-    await expect(page.locator('.booking-card h3')).toHaveText('登录以预订');
+    await expect(page.locator('.checkout-login summary')).toHaveText('登录我的 Okim');
     await signInViaCallback(page, email, `/book/${tripSlug}`);
     await completeSetup(page, email);
     // #33: signed-in surfaces follow the BROWSING language — a zh browser lands

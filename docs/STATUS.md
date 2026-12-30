@@ -2,6 +2,10 @@
 
 ## Current release and next steps
 
+- **Scheduled checkout, Phase 2, committed locally (30 December 2026).** Guest details open directly. My Okim sign-in and invitations remain optional. The equipment checklist has shared Bring and Rent headings, inline rental sizes, one optional note and compact bulk actions. The wider desktop layout keeps review alongside the form from 969px. Jeff approved the equipment section, animated policy button, two-step consent dialog and use of Okim Dive in disclaimers. He confirmed an end-to-end booking on a physical phone and completion of the final code review for Phases 1 and 2. The button and unticked acceptance box open the same review. Revised policies are local drafts only. Hosted policy text and accepted versions remain unchanged. See the [checkout plan and verification record](superpowers/plans/2026-12-30-diver-checkout.md).
+
+- **Booking reliability, Phase 1, committed locally (30 December 2026).** A successful reservation keeps the booking reference and payment steps visible for the current checkout, including the last seat. Reloads follow server availability. Booking and enquiry feedback receives focus below the header. Equipment selections keep focus after moving groups. The isolated Chromium run passed 18 English and Chinese scenarios at 320, 390 and 1280px plus three history and booking regressions. Jeff subsequently verified the booking flow on a physical phone. Real email delivery remains untested.
+
 - **Courses FAQ, local only (30 December 2026).** Desktop and mobile share three illustrated topics grouping all 11 questions. The first topic opens by default. The three watercolour WebPs total about 41 KB. Topic chevrons use a 32px circle in both states.
 
 - **Mobile backgrounds, local only (30 December 2026).** At 968px and below, Home and the shared ocean canvas preserve the surface and reef proportions on long pages. Updated hero crops, About frame and instructor sign-in artwork. The signed-in My Okim and Portal backgrounds keep their own fixed cover paintings. Desktop comparisons at 1280px matched the preceding local build.

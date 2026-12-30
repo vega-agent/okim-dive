@@ -551,11 +551,11 @@ Object.assign(translations, {
   "Six guided dives": "六次带队潜水",
   "Dive guide and trip planning support": "潜水向导与行程规划支持",
   "Accommodation and ferry transfers": "住宿与渡轮接送",
-  "SAMPLE CONTENT ONLY. Dates, pricing, and inclusions are placeholders for the booking-flow demo; final details require Iris's confirmation.": "仅为示例内容。日期、价格与包含项目为预订流程演示的占位信息；最终细节需经 Iris 确认。",
+  "SAMPLE CONTENT ONLY. Dates, pricing, and inclusions are placeholders for the booking-flow demo; Okim Dive must confirm the final details.": "仅为示例内容。日期、价格与包含项目为预订流程演示的占位信息；最终细节需经 Okim Dive 确认。",
   "Ask about this trip": "咨询此行程",
   // Booking page hero (M4)
   "Book your trip": "预订行程",
-  "One diver per booking. Iris confirms your place after the first deposit is paid in full.": "每次预订限一位潜水员。第一笔订金全部到账后，Iris 会确认你的名额。",
+  "One diver per booking. Okim Dive confirms your place after the first deposit is paid in full.": "每次预订限一位潜水员。第一笔订金全部到账后，Okim Dive 会确认你的名额。",
   "This trip is arranged on request. Tell us your plans and we will confirm the options together.": "此行程按需安排。告诉我们你的计划，一起确认可选方案。",
   // Instructor portal nav (M5)
   "Instructor Portal": "教练工作台",

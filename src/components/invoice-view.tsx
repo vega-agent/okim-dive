@@ -29,7 +29,7 @@ export default function InvoiceView({ invoice }: { invoice: NonNullable<Awaited<
     <dl className="invoice-meta">
       <div><dt>{t('Issued','开具日期')}</dt><dd>{invoice.issuedAt}</dd></div>
       <div><dt>{t('Booking reference','预订编号')}</dt><dd>{summary.bookingId}</dd></div>
-      <div><dt>{t('Current booking status','当前预订状态')}</dt><dd>{t(...(statuses[invoice.bookingStatus] ?? ['Contact Iris','请联系 Iris']))}</dd></div>
+      <div><dt>{t('Current booking status','当前预订状态')}</dt><dd>{t(...(statuses[invoice.bookingStatus] ?? ['Contact Okim Dive','请联系 Okim Dive']))}</dd></div>
       <div><dt>{t('Billed to','客户')}</dt><dd>{invoice.customerName}<br />{invoice.customerEmail}</dd></div>
       <div><dt>{t('Trip','行程')}</dt><dd>{pick(locale,invoice.tripTitleEn,invoice.tripTitleZh)}</dd></div>
       {dates && <div><dt>{invoice.pendingDates ? t('Agreed travel dates','原定出行日期') : t('Travel dates','出行日期')}</dt><dd>{dates}</dd></div>}

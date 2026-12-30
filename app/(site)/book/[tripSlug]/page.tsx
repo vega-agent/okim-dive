@@ -32,7 +32,7 @@ export default async function BookPage({ params: paramsPromise }: { params: Prom
   const terms = policies.find((p) => p.kind === 'terms')
   if (!refund || !terms) notFound()
 
-  let diverProfile: {agency?:string;level?:string;dives?:number;phone?:string} | undefined
+  let diverProfile: {agency?:string;level?:string;agencyOther?:string;levelOther?:string;dives?:number;phone?:string} | undefined
   let equipmentProfile: unknown
   let customerName = ''
   if (session?.user?.customerId) {
@@ -58,8 +58,13 @@ export default async function BookPage({ params: paramsPromise }: { params: Prom
         <main className="ocean-journey">
         <section className="trips-section">
           <div className="container">
-            {bookable ? (
-              needsSetup ? <CustomerSetup /> : <BookingWizard
+            {bookable && needsSetup ? <CustomerSetup /> : (
+              <BookingWizard
+                key={JSON.stringify([trip.slug, session?.user?.id])}
+                unavailable={bookable ? null : (
+                  <BookingAvailability full={full} reserved={reserved}
+                    slug={trip.slug} titleEn={trip.titleEn} titleZh={trip.titleZh} />
+                )}
                 slug={trip.slug}
                 titleEn={trip.titleEn}
                 titleZh={trip.titleZh}
@@ -77,9 +82,6 @@ export default async function BookPage({ params: paramsPromise }: { params: Prom
                 refund={{ id: refund.id, version: refund.version, bodyEn: refund.bodyEn, bodyZh: refund.bodyZh }}
                 terms={{ id: terms.id, version: terms.version, bodyEn: terms.bodyEn, bodyZh: terms.bodyZh }}
               />
-            ) : (
-              <BookingAvailability full={full} reserved={reserved}
-                slug={trip.slug} titleEn={trip.titleEn} titleZh={trip.titleZh} />
             )}
           </div>
         </section>

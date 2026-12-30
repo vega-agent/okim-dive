@@ -151,13 +151,13 @@ test('catalogue, detail and checkout agree as a published departure changes', as
     }
     await check('Booking closed', '.booking-intro')
     await pool.query('insert into trip_deposits(id,trip_id,sort,amount,due_date,due_days) values($1,$1,0,100,current_date+10,20)',[id])
-    await check('Open', '#booking-email')
+    await check('Open', '#guest-email')
     await pool.query(`insert into bookings(id,guest_email,product_id,currency,declarations,original_price_amount,
       departure_timezone,status) values($1,$2,$1,'MYR','{}',500,'Asia/Kuala_Lumpur','confirmed')`, [id,id+'@example.com'])
     await check('Full', '.booking-intro')
     await expect(page.getByRole('link', {name:'Register interest'})).toBeVisible()
     await pool.query("update bookings set status='cancelled' where id=$1", [id])
-    await check('Open', '#booking-email')
+    await check('Open', '#guest-email')
     await pool.query("update trips set status='full' where id=$1", [id])
     await check('Full', '.booking-intro')
     await pool.query('update trip_deposits set due_date=current_date-10 where trip_id=$1', [id])

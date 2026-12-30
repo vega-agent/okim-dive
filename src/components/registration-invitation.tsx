@@ -1,5 +1,6 @@
 'use client'
 
+import { clearHistoryDrafts } from '@/lib/use-history-draft'
 import { useActionState, useEffect, useState } from 'react'
 import styles from './account-sign-in.module.css'
 import { useLocale } from '@/lib/use-locale'
@@ -180,7 +181,7 @@ export default function RegistrationInvitation({
             </a>
           </p>
           {account && (
-            <form action={signOutToJoin}>
+            <form action={signOutToJoin} onSubmit={clearHistoryDrafts}>
               <input type="hidden" name="invite" value={invite} />
               <input type="hidden" name="slug" value={slug} />
               <input type="hidden" name="proof" value={proof ?? ''} />

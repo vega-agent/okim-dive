@@ -166,6 +166,8 @@ export default function SiteMotion() {
     elements.forEach((element) => {
       if (!element.classList.contains('is-visible')) observer.observe(element)
     })
+    // Animate the document icon once without moving the checkout controls.
+    document.querySelectorAll('.booking-policy').forEach(button => observer.observe(button))
     if (touch.matches || compact.matches) {
       document.querySelectorAll(courseRows).forEach(row => observer.observe(row))
     }

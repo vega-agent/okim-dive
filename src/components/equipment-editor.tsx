@@ -1,6 +1,6 @@
 'use client'
-import { useId, useState } from 'react'
-import { Equipment, ITEMS, SIZES, RENTAL_NOTICE, equipmentFromProfile } from '@/lib/diver-equipment'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { BOOKING_NOTE_LIMIT, Equipment, ITEMS, SIZES, RENTAL_NOTICE, equipmentFromProfile } from '@/lib/diver-equipment'
 
 // M6 owner revision (2026-11-21): My Okim renders equipment as separate
 // "Equipment" and "Sizes & fit" sub-cards sharing ONE state. The hook + section
@@ -17,11 +17,23 @@ type SectionProps = { value: Equipment; update: (e: Equipment) => void; locale?:
 export function EquipmentChoices({ value, update, profile, locale = 'en', disabled = false, idPrefix }: SectionProps & { profile?: unknown }) {
   const autoPrefix = useId()
   const prefix = idPrefix ?? autoPrefix
+  // Changing a choice moves the select between groups and replaces its DOM node.
+  const moved = useRef('')
+  useLayoutEffect(() => {
+    if (!moved.current) return
+    const select = document.getElementById(moved.current)
+    moved.current = ''
+    select?.focus({ preventScroll: true })
+    select?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }, [value.choices])
   const t = (en: string, zh: string) => locale === 'zh' ? zh : en
   return <fieldset disabled={disabled} style={{ border: 0, padding: 0, minWidth: 0 }}>
     <input type="hidden" name="equipment" value={JSON.stringify(value)} />
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{(['own', 'rent', 'none'] as const).map((choice, i) => <button style={{ minHeight: 44 }} className="btn btn-secondary" key={choice} type="button" onClick={() => update({ ...value, choices: Object.fromEntries(ITEMS.map(([id]) => [id, choice])) })}>{[t('Bring all', '全部自带'), t('Rent all', '全部需租'), t('Remove all', '全部不需要')][i]}</button>)}<button style={{ minHeight: 44 }} className="btn btn-secondary" type="button" onClick={() => update(equipmentFromProfile(profile))}>{t('Reset from profile', '从资料重置')}</button></div>
-    {(['own', 'rent', 'none'] as const).map((choice, i) => <section key={choice}><h4>{[t('Bringing my own', '自带装备'), t('May need to rent', '可能需要租赁'), t('Not needed', '不需要')][i]}</h4>{ITEMS.filter(([id]) => value.choices[id] === choice).map(([id, en, zh]) => <div key={id} style={{ display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}><label htmlFor={`${prefix}-equipment-${id}`}>{t(en, zh)}</label><select id={`${prefix}-equipment-${id}`} style={{ minHeight: 44, maxWidth: '65%' }} value={choice} onChange={e => update({ ...value, choices: { ...value.choices, [id]: e.target.value as 'own' | 'rent' | 'none' } })}><option value="own">{t('Bringing my own', '自带')}</option><option value="rent">{t('May need to rent', '可能需租')}</option><option value="none">{t('Not needed', '不需要')}</option></select></div>)}</section>)}
+    {(['own', 'rent', 'none'] as const).map((choice, i) => <section key={choice}><h4>{[t('Bringing my own', '自带装备'), t('May need to rent', '可能需要租赁'), t('Not needed', '不需要')][i]}</h4>{ITEMS.filter(([id]) => value.choices[id] === choice).map(([id, en, zh]) => <div key={id} style={{ display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}><label htmlFor={`${prefix}-equipment-${id}`}>{t(en, zh)}</label><select id={`${prefix}-equipment-${id}`} style={{ minHeight: 44, maxWidth: '65%' }} value={choice} onChange={e => {
+      moved.current = e.currentTarget.id
+      update({ ...value, choices: { ...value.choices, [id]: e.target.value as 'own' | 'rent' | 'none' } })
+    }}><option value="own">{t('Bringing my own', '自带')}</option><option value="rent">{t('May need to rent', '可能需租')}</option><option value="none">{t('Not needed', '不需要')}</option></select></div>)}</section>)}
   </fieldset>
 }
 
@@ -43,15 +55,15 @@ export function EquipmentSizes({ value, update, locale = 'en', disabled = false,
       </div>
       <div className="eq-notes-grid">
         <label>{t('Optional fit note', '合身备注（选填）')}<textarea maxLength={200} rows={3} value={value.fitNote} onChange={e => update({ ...value, fitNote: e.target.value })} /></label>
-        <label>{t('Other equipment note', '其他装备备注')}<textarea maxLength={200} rows={3} value={value.otherNote} onChange={e => update({ ...value, otherNote: e.target.value })} /></label>
+        <label>{t('Other equipment note', '其他装备备注')}<textarea maxLength={profileMode ? 200 : BOOKING_NOTE_LIMIT} rows={3} value={value.otherNote} onChange={e => update({ ...value, otherNote: e.target.value })} /></label>
       </div>
     </fieldset>
   }
   return <fieldset disabled={disabled} style={{ border: 0, padding: 0, minWidth: 0 }}>
-    {(['wetsuit', 'bcd'] as const).filter(id => profileMode || value.choices[id] === 'rent').map(id => <label key={id} style={{ display: 'block' }}>{t(id === 'bcd' ? 'Approximate BCD size' : 'Approximate wetsuit size', id === 'bcd' ? 'BCD 大致尺码' : '湿衣大致尺码')}<select style={{ minHeight: 44 }} value={value[id]} onChange={e => update({ ...value, [id]: e.target.value })}>{SIZES.map(s => <option key={s}>{s}</option>)}</select></label>)}
-    {(profileMode || value.choices.boots === 'rent' || value.choices.fins === 'rent') && <label>{t('Footwear size (or Unsure)', '鞋码（或 Unsure）')}<input style={{ minHeight: 44 }} value={value.footwear} onChange={e => update({ ...value, footwear: e.target.value })} /><select style={{ minHeight: 44 }} value={value.footwearUnit} onChange={e => update({ ...value, footwearUnit: e.target.value })}>{['EU', 'UK', 'US'].map(s => <option key={s}>{s}</option>)}</select></label>}
+    {(['wetsuit', 'bcd'] as const).filter(id => profileMode || value.choices[id] === 'rent').map(id => <label key={id} style={{ display: 'block' }}>{t(id === 'bcd' ? 'Approximate BCD size' : 'Approximate wetsuit size', id === 'bcd' ? 'BCD 大致尺码' : '湿衣大致尺码')}<select style={{ minHeight: 44 }} value={value[id]} onChange={e => update({ ...value, [id]: e.target.value })}>{SIZES.map(s => <option key={s} value={s}>{s === 'Unsure' ? t(s, '不确定') : s === 'Other' ? t(s, '其他') : s}</option>)}</select></label>)}
+    {(profileMode || value.choices.boots === 'rent' || value.choices.fins === 'rent') && <label>{t('Footwear size', '鞋码')}<input style={{ minHeight: 44 }} inputMode="decimal" pattern="[0-9]{1,2}([.]5)?" title={t('Use a number such as 42 or 8.5, or leave blank if unsure.', '请填写数字，如 42 或 8.5。不确定可留空。')} placeholder={t('Unsure', '不确定')} value={value.footwear === 'Unsure' ? '' : value.footwear} onChange={e => update({ ...value, footwear: e.target.value || 'Unsure' })} /><select style={{ minHeight: 44 }} aria-label={t('Shoe size system','鞋码标准')} value={value.footwearUnit} onChange={e => update({ ...value, footwearUnit: e.target.value })}>{['EU', 'UK', 'US'].map(s => <option key={s} value={s}>{s === 'Unsure' ? t(s, '不确定') : s === 'Other' ? t(s, '其他') : s}</option>)}</select></label>}
     {(profileMode || rental) && <label>{t('Optional fit note', '合身备注（选填）')}<input maxLength={200} style={{ minHeight: 44 }} value={value.fitNote} onChange={e => update({ ...value, fitNote: e.target.value })} /></label>}
-    <label>{t('Other equipment note', '其他装备备注')}<input maxLength={200} style={{ minHeight: 44 }} value={value.otherNote} onChange={e => update({ ...value, otherNote: e.target.value })} /></label>
+    <label>{t('Other equipment note', '其他装备备注')}<textarea maxLength={BOOKING_NOTE_LIMIT} rows={2} value={value.otherNote} onChange={e => update({ ...value, otherNote: e.target.value })} /></label>
   </fieldset>
 }
 
@@ -59,7 +71,7 @@ export function EquipmentNotices({ locale = 'en' }: { locale?: 'en' | 'zh' }) {
   const t = (en: string, zh: string) => locale === 'zh' ? zh : en
   return <>
     <p>{RENTAL_NOTICE[locale === 'zh' ? 1 : 0]}</p>
-    <p>{t('Rental cost and payment are arranged at the dive shop on the trip, outside your invoice, balance and points. Contact Iris about safe participation or refunds.', '租赁费用与付款在行程期间于潜店安排，不计入发票、余额或积分。安全参与或退款问题请联系 Iris。')}</p>
+    <p>{t('Rental cost and payment are arranged at the dive shop on the trip, outside your invoice, balance and points. Contact Okim Dive about safe participation or refunds.', '租赁费用与付款在行程期间于潜店安排，不计入发票、余额或积分。安全参与或退款问题请联系 Okim Dive。')}</p>
   </>
 }
 

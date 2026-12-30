@@ -123,11 +123,11 @@ function BookingGroup({ b, profile, locale }: { b: Booking; profile: Record<stri
   const editable = b.equipment?.editable ?? false
   const cutoff = b.equipment?.cutoffAt
     ? `${new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-GB', { timeZone: b.equipment.timezone ?? undefined, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(b.equipment.cutoffAt))}${b.equipment.timezone ? ` (${b.equipment.timezone})` : ''}`
-    : t('contact Iris', '联系 Iris')
+    : t('contact Okim Dive', '联系 Okim Dive')
   const save = async () => {
     setPending(true)
     const r = await saveBookingEquipment(b.id, value)
-    setNotice(r === 'saved' ? t('Saved for Iris review.', '已保存供 Iris 查看。') : t('Not saved. Contact Iris.', '未保存，请联系 Iris。'))
+    setNotice(r === 'saved' ? t('Saved for review by Okim Dive.', '已保存供 Okim Dive 查看。') : t('Not saved. Contact Okim Dive.', '未保存，请联系 Okim Dive。'))
     setPending(false)
   }
   return <div className="my-booking-group">
@@ -137,7 +137,7 @@ function BookingGroup({ b, profile, locale }: { b: Booking; profile: Record<stri
         <p className="my-trip-title">{b.trip ? pick(locale, b.trip.titleEn, b.trip.titleZh) : b.id}</p>
         <p className="my-meta">{b.proposedDates && t('Agreed dates · ','原定日期 · ')}{b.trip ? pick(locale, b.trip.travelDatesEn, b.trip.travelDatesZh) : null}{b.trip?.sample ? ` · ${t('Sample trip', '示例行程')}` : ''}</p>
         {b.proposedDates && <div className="my-guidance"><strong>{t('Proposed travel dates','建议改期日期')} · {b.proposedDates}</strong>
-          <p>{t('Tell Iris whether you accept the new dates or prefer a full refund. She will record your choice.', '请告诉 Iris 你是否接受新日期，或选择全额退款。她会登记你的决定。')}</p></div>}
+          <p>{t('Tell Okim Dive whether you accept the new dates or prefer a full refund. We will record your choice.', '请告诉 Okim Dive 你是否接受新日期，或选择全额退款。我们会登记你的决定。')}</p></div>}
         <p className="my-meta">{t('Booking reference', '预订编号')} <strong>{b.id}</strong> — {t('use it as your bank transfer reference.', '银行转账时请以此作为备注。')}</p>
         <div className="my-badges">
           {badge(label(bookingStatus, b.status, t), tone(bookingStatus, b.status))}
@@ -181,7 +181,7 @@ function BookingGroup({ b, profile, locale }: { b: Booking; profile: Record<stri
           </button>
         </header>
         <div className="my-subcard-body">
-          <p className="my-meta">{t('Tell Iris what you bring and what you need to rent.', '告诉 Iris 哪些装备自带、哪些需要租赁。')}</p>
+          <p className="my-meta">{t('Tell Okim Dive what you bring and what you need to rent.', '告诉 Okim Dive 哪些装备自带、哪些需要租赁。')}</p>
           <EquipmentBoard value={value} update={update} profile={profile?.equipment} locale={locale} disabled={!editable || pending} idPrefix={b.id} />
         </div>
       </section>
@@ -196,10 +196,10 @@ function BookingGroup({ b, profile, locale }: { b: Booking; profile: Record<stri
         </div>
       </section>
       <p className="my-disclaimer">
-        {t('Equipment and sizes are self-declared; Iris reviews suitability before the trip.', '装备与尺码为自行申报；Iris 会在行程前审核适宜性。')}
+        {t('You provide your equipment details and sizes. Okim Dive reviews suitability before the trip.', '装备与尺码为自行申报；Okim Dive 会在行程前审核适宜性。')}
         {editable
-          ? ` ${t('You can edit until', '可编辑至')} ${cutoff}. ${t('After that, contact Iris.', '此后请联系 Iris。')}`
-          : ` ${t('Editing is closed — contact Iris for changes.', '编辑已关闭——如需更改请联系 Iris。')}`}
+          ? ` ${t('You can edit until', '可编辑至')} ${cutoff}. ${t('After that, contact Okim Dive.', '此后请联系 Okim Dive。')}`
+          : ` ${t('Editing is closed — contact Okim Dive for changes.', '编辑已关闭——如需更改请联系 Okim Dive。')}`}
         {' '}{RENTAL_NOTICE[locale === 'zh' ? 1 : 0]}
         {' '}{t('Rental cost and payment are arranged at the dive shop on the trip, outside your invoice, balance and points.', '租赁费用与付款在行程期间于潜店安排，不计入发票、余额或积分。')}
       </p>
@@ -243,7 +243,7 @@ export default function MyOkimView({ data, missingTrip }: { data: Data; missingT
       <AccountHeading title={t('My Okim', '我的 Okim')} logoutLabel={t('Log out', '退出登录')} />
       {missingTrip && <p role="status">{t('That trip is no longer available for booking.','该行程已无法预订。')}</p>}
       {data.customer.name && <p className="my-meta">{data.customer.name}</p>}
-      <p className="my-lede">{t('Your bookings and Okim Points in one place. Bookings and points are read-only — contact Iris to make changes; profile details are self-declared.', '你的预订与 Okim 积分尽在于此。预订与积分只读——如需更改请联系 Iris；个人资料为自行申报。')}</p>
+      <p className="my-lede">{t('Your bookings and Okim Points in one place. Bookings and points are read-only — contact Okim Dive to make changes; profile details are self-declared.', '你的预订与 Okim 积分尽在于此。预订与积分只读——如需更改请联系 Okim Dive；个人资料为自行申报。')}</p>
     </header>
     {data.documents.length > 0 && <details className="portal-card" id="my-tioman-documents">
       <summary>{t('Tioman documents', '刁曼岛单据')} ({data.documents.length})</summary>
@@ -258,7 +258,7 @@ export default function MyOkimView({ data, missingTrip }: { data: Data; missingT
         {t(en, zh)}{count !== null && <span className="my-tab-count">{count}</span>}
       </button>)}
     </div>
-    <p className="portal-hint my-readonly">{t('Read-only — to change or cancel a booking,', '本页面为只读——如需更改或取消预订，请')} <a href="/contact">{t('contact Iris', '联系 Iris')}</a>{t('.', '。')}</p>
+    <p className="portal-hint my-readonly">{t('Read-only — to change or cancel a booking,', '本页面为只读——如需更改或取消预订，请')} <a href="/contact">{t('contact Okim Dive', '联系 Okim Dive')}</a>{t('.', '。')}</p>
 
     <section id="my-panel-upcoming" role="tabpanel" aria-labelledby="my-tab-upcoming" className="portal-card" hidden={tab !== 'upcoming'}>
       <div className="portal-card-head">
@@ -267,9 +267,9 @@ export default function MyOkimView({ data, missingTrip }: { data: Data; missingT
           <p>{t('Each booking moves through these stages:', '每个预订会经历以下阶段：')}</p>
           <ol>
             <li>{t('Awaiting deposit — check your booking’s payment instructions, use your booking ID as the reference and send the screenshot to Iris on WhatsApp.', '待付订金——请查看预订中的付款说明，以预订编号作为备注，付款后通过 WhatsApp 将截图发送给 Iris。')}</li>
-            <li>{t('Your place is reserved when you book. Iris confirms it once she verifies the full first deposit.', '预订成功后即为你保留名额。Iris 核实第一笔订金全部到账后，预订即获确认。')}</li>
+            <li>{t('Your place is reserved when you book. Okim Dive confirms it after verifying the full first deposit.', '预订成功后即为你保留名额。Okim Dive 核实第一笔订金全部到账后，预订即获确认。')}</li>
             <li>{t('Completed trips move to the Past trips tab; their points unlock on the Points tab.', '已完成的行程会移入「往期行程」标签；其积分在「我的积分」标签解锁。')}</li>
-            <li>{t('Changes and cancellations are handled by Iris personally — use the contact link above.', '更改与取消由 Iris 亲自处理——请使用上方联系链接。')}</li>
+            <li>{t('Use the contact link above for changes and cancellations.', '如需更改或取消，请使用上方联系链接。')}</li>
           </ol>
         </CardHelp>
       </div>

@@ -17,8 +17,9 @@ const TTL = 15 * 60 * 1000;
 
 async function requestViaUi(page, email, tripSlug) {
   await page.goto(`${BASE}/book/${tripSlug}`);
+  await page.locator('.checkout-login summary').click();
   await page.fill('#booking-email', email);
-  await page.locator('form button[type="submit"]').click();
+  await page.locator('.checkout-login button[type="submit"]').click();
   await expect(page.locator('#booking-name')).toBeVisible();
   await page.fill('#booking-name', email.split('@')[0]);
   await page.locator('form button[type="submit"]').click();

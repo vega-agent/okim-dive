@@ -48,7 +48,7 @@ export async function saveDiverProfile(form: FormData): Promise<string> {
 export async function saveBookingEquipment(bookingId:string,raw:unknown):Promise<string> {
   const session = await auth()
   if (!session?.user?.customerId || !transactionDb) return 'unauthenticated'
-  const equipment = parseEquipment(raw)
+  const equipment = parseEquipment(raw, 'booking')
   if (!equipment) return 'invalid'
   try {
     const result = await transactionDb.transaction(async tx => {

@@ -1073,9 +1073,101 @@ body:has(.home-pilot)::before { content: none; animation: none; }
 .booking-intro { color: var(--ocean-mid); line-height: 1.6; margin: 0 0 1.25rem; }
 .booking-signed-in { font-size: .9rem; color: var(--ink-soft); margin: 0 0 1.25rem; }
 .booking-card .btn { width: 100%; }
-.booking-policy { border: 1px solid var(--whisper-border); border-radius: 10px; padding: .9rem 1rem; margin: 0 0 1.25rem; background: rgba(255,253,247,.6); }
-.booking-policy summary { cursor: pointer; font-weight: 700; color: var(--ocean-deep); }
-.booking-policy h4 { margin: 1rem 0 .4rem; font-size: .95rem; }
+.booking-policy {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: .625rem;
+  width: 100%;
+  min-height: 56px;
+  margin: 0 0 .5rem;
+  padding: .75rem;
+  border: 1px solid #92b6ba;
+  border-radius: 10px;
+  background: #edf7f6;
+  color: var(--ocean-deep);
+  font: 700 1rem/1.35 var(--font-body);
+  text-align: left;
+  text-wrap: balance;
+  cursor: pointer;
+}
+.booking-policy:is(:hover,:focus-visible,:active) { background: #def1ef; border-color: var(--ocean-deep); }
+.booking-policy svg:first-child { color: #217770; }
+.checkout-form .policy-consent label { min-height: 44px; padding-block: .65rem; cursor: pointer; }
+.checkout-form .policy-consent { margin-bottom: .5rem; }
+html:has(.booking-policy-dialog[open]) { overflow: hidden; }
+.booking-policy-dialog {
+  --gutter: clamp(1rem, 4vw, 2rem);
+  width: min(44rem, 100% - 1.5rem);
+  max-width: none;
+  max-height: min(48rem, 100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--journal-line);
+  border-radius: 16px;
+  background: white;
+  color: var(--ocean-deep);
+  box-shadow: 0 24px 80px rgba(10, 35, 66, .28);
+  overflow: hidden;
+}
+.booking-policy-dialog[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+.booking-policy-dialog::backdrop { background: rgba(10, 35, 66, .55); }
+.policy-bar, .policy-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem var(--gutter);
+  gap: .75rem;
+}
+.policy-bar { background: #edf7f6; border-bottom: 1px solid var(--journal-line); }
+.policy-bar h2 { margin: 0; font: 600 clamp(1.25rem, 4vw, 1.65rem)/1.2 var(--font-heading); }
+.policy-bar small { display: block; margin-top: .3rem; font: 500 .875rem/1.4 var(--font-body); }
+.policy-close, .policy-back {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: 700 1rem var(--font-body);
+}
+.policy-close { display: grid; place-items: center; border-radius: 50%; background: white; }
+.policy-back { padding: 0 .5rem; background: transparent; text-decoration: underline; text-underline-offset: .2em; }
+.policy-actions { justify-content: flex-end; border-top: 1px solid var(--journal-line); }
+.policy-actions .btn { max-width: 16rem; min-height: 48px; padding: .65rem 1rem; }
+.booking-policy-dialog .policy-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem var(--gutter);
+  line-height: 1.6;
+  scrollbar-color: var(--ocean-mid) #edf7f6;
+}
+.booking-policy:focus-visible, .booking-policy-dialog button:focus-visible {
+  outline: 2px solid var(--ocean-deep);
+  outline-offset: 2px;
+}
+.booking-policy-dialog .policy-body:focus-visible { outline: 2px solid var(--ocean-mid); outline-offset: -2px; }
+@media (max-width: 480px) {
+  .policy-actions .btn { max-width: none; }
+}
+@media (max-height: 480px) {
+  .policy-actions, .policy-bar { padding-block: .5rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .booking-policy svg:last-child { transition: transform .2s ease; }
+  .booking-policy.is-visible svg:first-child { animation: cue-float .8s ease-out; }
+  .booking-policy:is(.is-visible,:focus-visible,:hover,:active) .policy-lines path {
+    stroke-dasharray: 1;
+    animation: policy-write .3s ease-out backwards;
+  }
+  .booking-policy .policy-lines path:nth-child(2) { animation-delay: .15s; }
+  .booking-policy .policy-lines path:nth-child(3) { animation-delay: .3s; }
+  .booking-policy:is(:hover,:focus-visible,:active) svg:last-child { transform: translateX(3px); }
+  .booking-policy-dialog[open] { animation: policy-reveal .2s ease-out; }
+}
+@keyframes policy-write { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes policy-reveal { from { opacity: 0; transform: translateY(10px); } }
 .booking-policy-body { white-space: pre-wrap; font-size: .875rem; line-height: 1.6; color: var(--ocean-mid); max-height: 18rem; overflow: auto; }
 .booking-summary { display: grid; gap: .75rem; margin: 0 0 1.25rem; }
 .booking-summary div { display: grid; grid-template-columns: 1fr auto; gap: 1rem; border-bottom: 1px solid rgba(23,59,74,.1); padding-bottom: .6rem; }
@@ -1364,8 +1456,8 @@ main.my-okim::before { content: ""; position: fixed; inset: 0; z-index: -1; opac
    mid-widths now that signed-in users see My Okim + Profile links. */
 .policy-body { line-height: 1.75; }
 .policy-body p { margin: 0 0 1rem; }
-.policy-body h2 { font-family: var(--font-body); font-size: 1.12rem; font-weight: 700; color: var(--ocean-deep); margin: 1.9rem 0 .6rem; }
-.policy-section:first-child h2 { margin-top: .25rem; }
+.policy-body .policy-section :is(h2,h3) { font-family: var(--font-body); font-size: 1.12rem; font-weight: 700; color: var(--ocean-deep); margin: 1.9rem 0 .6rem; }
+.policy-body .policy-section:first-child :is(h2,h3), .policy-body .policy-notice + .policy-section :is(h2,h3) { margin-top: .25rem; }
 .policy-body ul, .policy-body ol { margin: 0 0 1.1rem; padding-left: 1.4rem; }
 .policy-body li { line-height: 1.7; }
 .policy-body li + li { margin-top: .55rem; }
@@ -1666,4 +1758,216 @@ html[lang="zh-CN"] .my-trip-title { font-weight: 600; }
   }
   #mobile-more a { align-items: flex-start; padding-inline: 16px; }
   .eq-menu { bottom: calc(var(--mobile-bar) + 1rem); }
+}
+
+/* Keep form feedback clear of the fixed header after submission. */
+.form-success p, .contact-form [role="alert"], .booking-card [role="status"] > h3,
+.booking-card [role="alert"], .booking-card select {
+  scroll-margin-top: calc(var(--nav-height, 80px) + 1rem);
+}
+
+/* One checkout form, with payment review last in keyboard order. */
+.trips-section > .container:has(> .checkout) { max-width: 96rem; padding-inline: clamp(1rem, 3vw, 3rem); }
+.booking-shell.checkout { max-width: none; }
+.checkout .booking-card { padding: clamp(1rem, 2.5vw, 2.5rem); overflow-wrap: anywhere; }
+.checkout .booking-price { margin-bottom: 1rem; }
+.checkout-access { display: flex; flex-wrap: wrap; gap: 0 1.5rem; border-top: 1px solid var(--journal-line); }
+.checkout-access details[open] { flex-basis: 100%; padding-bottom: 1rem; }
+.checkout-access summary, .gear-reset { cursor: pointer; min-height: 48px; padding: .75rem 0; color: var(--ocean-deep); font: 700 1rem/1.5 var(--font-body); }
+.gear-reset { background: none; border: 0; }
+.checkout-form:not([hidden]) { display: grid; gap: 1.5rem; border-top: 1px solid var(--journal-line); padding-top: 1.5rem; }
+.checkout-form > *, .checkout-fields > *, .checkout-gear, .checkout-gear label { min-width: 0; }
+.checkout-form h3, .checkout-gear legend { font: 600 1.4rem/1.25 var(--font-heading); color: var(--ocean-deep); margin: 0 0 1rem; padding: 0; }
+.checkout-diver > h3:not(:first-child), .checkout-review { padding-top: 1.25rem; border-top: 1px solid var(--journal-line); }
+.checkout-form .form-group { margin: 0 0 1rem; }
+.checkout-form .form-group h4 { margin-top: 0; }
+.checkout-form .form-group ul { padding-left: 1.2rem; }
+.checkout-fields, .gear-items { display: grid; gap: 0 1rem; }
+.checkout-form input:not([type=hidden],[type=radio],[type=checkbox]), .checkout-form select {
+  min-height: 48px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  font-size: 1rem;
+}
+.checkout-form :is(input,select,summary,button,textarea) { scroll-margin-block: 6rem 1rem; }
+.checkout-form .booking-signed-in { grid-column: 1/-1; }
+.checkout-review .trip-payment-row { grid-template-columns: 1fr; gap: .15rem; }
+.checkout-review .trip-payment-row dd { text-align: left; }
+.checkout-review .my-disclaimer { margin-block: 1rem; }
+.checkout-gear { border: 0; padding: 0; margin: .5rem 0 0; scroll-margin-top: 6rem; }
+.checkout-gear legend { margin-bottom: 0; }
+.gear-plans { display: flex; align-items: center; flex-wrap: wrap; }
+.gear-plans label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding-inline: .625rem;
+  color: var(--ocean-deep);
+  font: 600 .875rem/1.3 var(--font-body);
+  text-underline-offset: .25em;
+  cursor: pointer;
+}
+.gear-plans label:first-child { padding-left: 0; }
+.gear-plans label:last-child { padding-right: 0; }
+.gear-plans label + label::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 1em;
+  border-left: 1px solid #92aeb5;
+}
+.gear-plans input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.gear-plans label:has(:checked) { text-decoration: underline 2px; }
+.gear-items { --switch-side: clamp(3rem, 21%, 3.25rem); column-gap: 1.5rem; }
+.gear-head {
+  position: sticky;
+  top: var(--nav-height, 80px);
+  z-index: 1;
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: inherit;
+  column-gap: inherit;
+  background: #edf6f6;
+  border-radius: 6px;
+  font: 600 .875rem/1.35 var(--font-body);
+  text-align: center;
+}
+.gear-head > div, .gear-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, var(--switch-side));
+  align-items: center;
+}
+.gear-head > div { min-height: 44px; grid-template-columns: minmax(0, 1fr) auto repeat(2, var(--switch-side)); }
+.gear-head > div + div { display: none; }
+.gear-head span:nth-last-child(2) { grid-column: 3; }
+.gear-head > div:has(.gear-size-heading) { grid-template-columns: minmax(5.75rem, 1fr) minmax(3rem, 6rem) repeat(2, var(--switch-side)); }
+.gear-size-heading { grid-column: 2; }
+.gear-help, .gear-head .gear-reset { text-align: left; padding: 0 0 0 .5rem; font-size: .875rem; }
+.gear-help { font-weight: 400; }
+.gear-head .gear-reset { min-height: 44px; text-decoration: underline; text-underline-offset: .2em; }
+.gear-item {
+  border-bottom: 1px solid var(--journal-line);
+  font: 400 1rem/1.3 var(--font-body);
+}
+.gear-details {
+  grid-area: 1/1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: .25rem;
+  margin-right: .25rem;
+}
+.gear-details > span:first-child { padding-block: .125rem; flex: 1 0 auto; max-width: 100%; }
+.gear-item[data-item=wetsuit] .gear-details > span { flex-basis: 6.25rem; text-wrap: balance; }
+.gear-switch {
+  position: relative;
+  grid-column: 2/-1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+}
+.gear-switch::before {
+  content: "";
+  position: absolute;
+  inset-inline: calc(25% - 16px);
+  height: 32px;
+  border-radius: 999px;
+  background: #e6eff0;
+  box-shadow: inset 0 0 0 1px #aac2c7;
+}
+.gear-switch button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  scroll-margin-top: calc(var(--nav-height, 80px) + 3.5rem);
+}
+/* Each half stays tappable while the thumb slides between the column centres. */
+.gear-switch svg {
+  position: absolute;
+  left: 25%;
+  width: 50%;
+  height: 28px;
+  pointer-events: none;
+  transition: none;
+  fill: var(--ocean-deep);
+  stroke: white;
+}
+.gear-switch[data-choice=own] svg { transform: translateX(-50%); }
+.gear-switch[data-choice=rent] svg { transform: translateX(50%); }
+.gear-switch[data-choice=none] circle { fill: white; stroke: #b5cbd0; }
+.gear-switch[data-choice=none] path { stroke: var(--ocean-deep); }
+@media (prefers-reduced-motion: no-preference) {
+  .gear-switch svg { transition: transform 160ms ease-out; }
+}
+@media (hover: hover) {
+  .gear-plans label:hover { text-decoration: underline; }
+  .gear-switch button[aria-pressed=false]:hover::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #60858d;
+  }
+}
+.gear-plans label:has(:focus-visible), .gear-item button:focus-visible, .gear-head button:focus-visible {
+  outline: 2px solid var(--ocean-deep);
+  outline-offset: -2px;
+}
+.gear-plans label:has(:focus-visible) { outline-offset: 1px; }
+@media (forced-colors: active) {
+  .gear-switch::before { outline: 1px solid ButtonText; }
+  .gear-switch svg { fill: Highlight; stroke: HighlightText; }
+  .gear-switch[data-choice=none] circle { fill: Canvas; stroke: ButtonText; }
+  .gear-switch[data-choice=none] path { stroke: ButtonText; }
+}
+.gear-same-size { color: var(--ink-soft); font-size: .875rem; }
+.gear-size { display: grid; grid-template-columns: 5.75rem; padding-block: .2rem; }
+.gear-footwear { grid-template-columns: 4.75rem 3.75rem; gap: .25rem; }
+.checkout-gear .gear-size :is(input,select), .gear-note textarea {
+  min-height: 44px;
+  border: 1px solid #92aeb5;
+  border-radius: 8px;
+  padding: .375rem;
+  background: white;
+  color: var(--ocean-deep);
+  font: 400 1rem/1.4 var(--font-body);
+  scroll-margin-top: calc(var(--nav-height, 80px) + 3.5rem);
+}
+.gear-size :focus-visible, .gear-note textarea:focus-visible { outline: 2px solid var(--ocean-deep); outline-offset: 2px; }
+.gear-note { display: grid; gap: .25rem; margin-top: .75rem; }
+.gear-note textarea { min-width: 0; resize: vertical; padding: .5rem .75rem; }
+.gear-notices { margin-top: 1rem; font-size: .92rem; line-height: 1.55; }
+@media (min-width: 640px) {
+  .gear-head > div + div { display: grid; }
+  .checkout-fields, .gear-items { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (min-width: 969px) {
+  .checkout-form:not([hidden]) { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr); gap: 2rem; align-items: start; }
+  .checkout-review { padding: 0 0 0 2rem; border: 0; border-left: 1px solid var(--journal-line); }
+}
+@media (min-width: 969px) and (min-height: 640px) {
+  .checkout-review {
+    position: sticky;
+    top: calc(var(--nav-height, 80px) + 1rem);
+  }
+}
+/* Leave the first field in reach on a typical phone. */
+.page-hero.checkout-hero { height: auto; min-height: clamp(12rem, 27svh, 20rem); }
+.page-hero.checkout-hero .hero-content { padding: 2rem 6%; }
+.checkout-hero + main .trips-section { padding-top: clamp(1.5rem, 3vw, 2.5rem); }
+.gear-notices p + p { margin-top: .65rem; }
+@media (max-width: 640px) {
+  .page-hero.checkout-hero .hero-title { font-size: clamp(2rem, 9vw, 2.75rem); }
+  .page-hero.checkout-hero .hero-subtitle { font-size: 1rem; }
 }

@@ -58,6 +58,8 @@ for (const width of [390, 1280])
           await diver.getByText(zh ? '已有邀请链接？' : 'Have an invitation link?').click()
           await diver.locator('[name=link]').fill(invitation)
           await diver.getByRole('button', { name: zh ? '打开邀请' : 'Open invitation' }).click()
+          // Checkout also has a name input. Wait for the invitation form before testing its tab order.
+          await diver.waitForURL(url => url.pathname === new URL(invitation).pathname && url.searchParams.get('trip') === slug)
         } else await diver.goto(invitation)
         await expect(diver.locator('input[name=name]')).toBeVisible()
         await diver.locator('input[name=name]').focus()

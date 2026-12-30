@@ -9,6 +9,7 @@ import { useState } from 'react'
 import CertificationFields from './certification-fields'
 import EquipmentEditor from './equipment-editor'
 import { saveDiverProfile } from '@/lib/diver-actions'
+import { diverDeclaration } from '@/lib/policy-kinds'
 import { RENTAL_NOTICE } from '@/lib/diver-equipment'
 
 export default function DiverProfile({ customer }: { customer: { id: string; name: string; email: string; phone: string | null; locale: 'en' | 'zh'; diverProfile: Record<string, unknown> | null } }) {
@@ -19,11 +20,11 @@ export default function DiverProfile({ customer }: { customer: { id: string; nam
     <div className="portal-card-head my-profile-head">
       <h2><img src="/assets/icons/ui-diver.webp" alt="" width={20} height={20} />{t('Diver profile', '潜水员资料')}</h2>
     </div>
-    <form onSubmit={async e => { e.preventDefault(); setPending(true); const r = await saveDiverProfile(new FormData(e.currentTarget)); setNotice(r === 'saved' ? t('Saved. Upcoming eligibility changes need Iris review.', '已保存。即将出发预订的资格变更需 Iris 审核。') : t('Not saved. Check your details or contact Iris.', '未保存。请检查资料或联系 Iris。')); setPending(false) }}>
+    <form onSubmit={async e => { e.preventDefault(); setPending(true); const r = await saveDiverProfile(new FormData(e.currentTarget)); setNotice(r === 'saved' ? t('Saved. Okim Dive needs to review eligibility changes for upcoming trips.', '已保存。即将出发预订的资格变更需 Okim Dive 审核。') : t('Not saved. Check your details or contact Okim Dive.', '未保存。请检查资料或联系 Okim Dive。')); setPending(false) }}>
       <section className="my-subcard">
         <header className="my-subcard-head"><h3><img src="/assets/icons/ui-contact.webp" alt="" width={20} height={20} />{t('Contact & language', '联系与语言')}</h3></header>
         <div className="my-subcard-body">
-          <p className="my-meta">{customer.id} · {customer.email} — {t('your customer ID is permanent; contact Iris to change your email.', '客户编号永久不变；如需更改邮箱请联系 Iris。')}</p>
+          <p className="my-meta">{customer.id} · {customer.email} — {t('your customer ID is permanent; contact Okim Dive to change your email.', '客户编号永久不变；如需更改邮箱请联系 Okim Dive。')}</p>
           <div className="profile-grid">
             <div className="form-group"><label htmlFor="profile-name">{t('Name', '称呼')}</label><input id="profile-name" name="name" style={{ minHeight: 44 }} required maxLength={100} defaultValue={customer.name} /></div>
             <div className="form-group"><label htmlFor="profile-phone">{t('Phone', '电话')}</label><input id="profile-phone" name="phone" style={{ minHeight: 44 }} maxLength={40} defaultValue={customer.phone ?? ''} /></div>
@@ -34,7 +35,7 @@ export default function DiverProfile({ customer }: { customer: { id: string; nam
       <section className="my-subcard">
         <header className="my-subcard-head"><h3><img src="/assets/icons/ui-cert-card.webp" alt="" width={20} height={20} />{t('Certification & dives', '认证与潜水记录')}</h3></header>
         <div className="my-subcard-body">
-          <p className="my-meta">{t('Self-declared; Iris reviews suitability before each trip.', '自行申报；Iris 会在每次行程前审核适宜性。')}</p>
+          <p className="my-meta">{t('You provide these details. Okim Dive reviews suitability before each trip.', '自行申报；Okim Dive 会在每次行程前审核适宜性。')}</p>
           <div className="profile-grid">
             <CertificationFields agency={String(p.agency ?? 'Not certified')} level={String(p.level ?? 'Not certified')} locale={customer.locale} />
             <label>{t('Total logged dives (not a logbook)', '累计潜水次数（非完整日志）')}<input name="dives" type="number" min={0} max={10000} required style={{ minHeight: 44 }} defaultValue={Number(p.dives ?? 0)} /></label>
@@ -55,7 +56,7 @@ export default function DiverProfile({ customer }: { customer: { id: string; nam
         <button className="btn btn-primary" disabled={pending} style={{ minHeight: 44 }}>{t('Save profile', '保存资料')}</button>
       </div>
       <p className="my-disclaimer">{RENTAL_NOTICE[customer.locale === 'zh' ? 1 : 0]} {t('Rental cost and payment are arranged at the dive shop on the trip, outside your invoice, balance and points.', '租赁费用与付款在行程期间于潜店安排，不计入发票、余额或积分。')}</p>
-      <p className="my-disclaimer">{t('Declaration: the information you provide must be true, complete and accurate at the point of registration. You are responsible for its truthfulness; Iris relies on it for trip planning and safety. Tell Iris immediately if anything changes.', '声明：你所提供的信息在登记时必须真实、完整、准确。你须对其真实性负责；Iris 依赖这些资料进行行程规划与安全保障。如有任何变更，请立即告知 Iris。')}</p>
+      <p className="my-disclaimer">{t(...diverDeclaration)}</p>
     </form>
   </section>
 }

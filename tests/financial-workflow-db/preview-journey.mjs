@@ -1,6 +1,7 @@
 // One owner-coordinated browser run. Use only the explicitly approved 3100 preview.
 // Requires PLAYWRIGHT_BASE_URL, matching AUTH_URL, OKIM_DISABLE_EMAILS=1,
 // OKIM_PREVIEW_PID, OKIM_PREVIEW_CWD, and OKIM_RUN_HOSTED_PAYMENT_JOURNEY=1.
+import { acceptBookingPolicy } from '../support/accept-booking-policy.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -217,13 +218,9 @@ async function bookTrip(page) {
   await page.locator('#b-dob').fill('1990-05-15')
   const schedule = page.locator('form .booking-summary')
   for (const amount of ['200.00', '300.00', '500.00']) await expect(schedule).toContainText(amount)
-  await page.locator('.booking-policy summary').click()
-  await expect(page.locator('.booking-policy')).toHaveAttribute('open', '')
-  await expect(page.getByRole('heading', { name: /Refund policy.*Version/ })).toBeVisible()
-  await expect(page.getByRole('heading', { name: /Terms of booking.*Version/ })).toBeVisible()
-  await page.locator('input[name="accept_policy"]').check()
+  await acceptBookingPolicy(page, { viaButton: true })
   await page.locator('input[name="accept_deposits"]').check()
-  await page.getByRole('button', { name: 'Bring all', exact: true }).click()
+  await page.getByRole('radio', { name: 'Bring all', exact: true }).click()
   await expect(page.locator('form input[name="equipment"]')).toHaveValue(/"mask":"own"/)
   for (const field of ['insurance', 'medical', 'accept_policy', 'accept_deposits']) {
     await expect(page.locator('input[name="' + field + '"]')).toBeChecked()

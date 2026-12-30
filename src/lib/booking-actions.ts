@@ -84,7 +84,7 @@ export async function createBooking(slug: string, formData: FormData): Promise<B
   if (guestEmail !== undefined && (!EMAIL_RE.test(guestEmail) || /[<>,;"]/.test(guestEmail) || guestEmail.length > 254)) return { status: 'invalid' }
   if ((!guestEmail && (!userId || !customerId)) || !db || !transactionDb) return { status: 'unauthenticated' }
   let equipment
-  try { equipment = parseEquipment(JSON.parse(String(formData.get('equipment')))) } catch { return { status: 'invalid' } }
+  try { equipment = parseEquipment(JSON.parse(String(formData.get('equipment'))), 'booking') } catch { return { status: 'invalid' } }
   if (!equipment) return { status: 'invalid' }
   const text = (key: string, max: number) => String(formData.get(key) ?? '').trim().slice(0, max)
   const name = text('name', 200)

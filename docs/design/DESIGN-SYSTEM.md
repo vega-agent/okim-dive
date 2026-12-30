@@ -569,7 +569,7 @@ Status badges are information, not CTAs. Coral stays reserved for primary action
 
 ### Eligibility removal + condensed bookings (v1.16, owner decision 2026-11-22)
 - **No eligibility approval anywhere** (owner: self-declaration can't be verified by a click). Booking rows carry status + Sample badges only, with a right-aligned **Withdraw** secondary button on active rows (paid → refund review, unpaid → cancelled). The Actions eligibility-review section is gone.
-- **Truthfulness disclaimer** is mandatory fine print (12px, `.my-disclaimer`) on the booking wizard (above submit) and the diver profile (last line): true/complete/accurate at the point of registration, diver responsible, tell Iris immediately on change. Declarations summary reads "Self-declared information", never "approved".
+- **Truthfulness disclaimer** is mandatory fine print (12px, `.my-disclaimer`) on the booking wizard (above submit) and the diver profile (last line): true/complete/accurate at the point of registration, diver responsible, tell Okim Dive immediately on change. Declarations summary reads "Self-declared information", never "approved".
 - **Bookings list condensed:** tighter row padding/gap, cap **10** + show-all (owner: more listings visible; overrides cap-5 for this list only). Legacy `eligibility_declined` displays as "Withdrawn / 已退出" (neutral).
 
 ### Portal v2 — trip-centric tabs, folding cards, dialogs (v1.18, owner decisions 2026-11-22)
@@ -679,7 +679,15 @@ The Record payment dialog opens with the suggested amount and bank date. Editing
 
 ### Overseas guest checkout and mail status
 
-The booking wizard offers **Book as a guest** and a separate member sign-in. Guest confirmation shows the booking reference, payment schedule and how Iris will forward the receipt. In the portal, the **Guest emails** disclosure on a booking shows each message’s recipient and send status. Receipt numbers and amounts distinguish instalments. The points invitation shows its deadline in Malaysia time. The same controls and information appear in English and Simplified Chinese on desktop and mobile.
+Open directly on guest details. Keep My Okim sign-in and invitation access above the form. Use one checkout form in the same reading and tab order at every width. Group related fields in pairs from 640px. At 969px and above, place payment review alongside the details and equipment. Keep the same declarations and one final Create booking action.
+
+Show all 12 equipment items in a fixed order, in one column below 640px and two from 640px. Keep the Bring and Rent headings visible above each column of items as the diver scrolls. Use one-tap checkmarks with accessible names that include the action and item. Selecting a checkmark again clears that item. Keep Bring all, Rent all and Remove all as compact inline text controls with 44px minimum tap targets. Remove all marks every item as unneeded and keeps every row visible. Let divers restore their individual choices after a bulk change.
+
+Use saved equipment when available. Otherwise require an item choice or a bulk action, including Remove all for divers who need nothing. Put rental sizes beside each item, wrapping within that row on narrow screens. Fins and boots share a footwear size and unit. Show them on the first rented pair and indicate the shared size when both are rented. Wetsuit and BCD sizes are independent. Keep one optional Note for fit and equipment requests. Booking edits leave the member profile intact.
+
+The policy button and the unchecked consent box open one accessible dialog. Show the current refund policy first and the booking terms second, each with its version. Keep the document scrollable and the actions visible. Only explicit acceptance checks the box. Closing preserves the prior choice and returns focus. Keep the deposit acknowledgement independent. The document icon animates once on entry and stays still with reduced motion. Use Okim Dive for declarations and disclaimers in both languages.
+
+After submission, focus the result below the fixed header. Guest confirmation shows the booking reference, payment schedule and how Iris will forward the receipt. In the portal, the **Guest emails** disclosure on a booking shows each message’s recipient and send status. Receipt numbers and amounts distinguish instalments. The points invitation shows its deadline in Malaysia time. The same controls and information appear in English and Simplified Chinese on desktop and mobile.
 
 ## 14. Bilingual Surfaces & Locale Handling (locked, v1.4)
 

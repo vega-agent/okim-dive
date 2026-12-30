@@ -85,7 +85,7 @@ Okim Dive is Iris's freelance dive business (Tioman, Malaysia): dive courses and
 
 ## 5. Booking flow and slot rules (locked)
 
-1. The diver opens **Book this trip** on a scheduled overseas departure. A guest chooses **Book as a guest** and supplies their name and individual email. An existing member can sign in by magic link.
+1. The diver opens **Book this trip** on a scheduled overseas departure. The guest form opens directly for a name and individual email. Existing members can expand My Okim sign-in to request a magic link. Signed-in divers start with their saved details.
 2. The diver completes declarations and equipment choices, reviews the payment schedule and accepts the current refund policy, terms and deposit conditions. The reservation checks capacity and duplicate bookings, allocates one place and returns a Booking ID. The application attempts one booking acknowledgment to the booking contact.
 3. The diver pays externally using that Booking ID and sends evidence to Iris via WhatsApp. Iris checks the bank record and selects **Record payment**. Cash covers the earliest unpaid stage first. Full payment of deposit 1 confirms the place. An overdue payment appears for Iris to review and release manually.
 4. After travel ends and the balance is settled, Iris confirms the diver participated and selects **Mark completed**. The guest invoice goes to Iris. An eligible guest receives the targeted points invitation at their booking email. Section 7 defines the deadline and credit.
