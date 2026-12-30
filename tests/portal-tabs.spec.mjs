@@ -133,11 +133,13 @@ test('signed-out visitors reach both sign-in forms from the homepage', async ({ 
   await page.goto('/')
   for (const [linkName, heading] of [
     ['My Okim', 'Sign in to My Okim'],
-    ['Portal', 'Instructor sign-in'],
+    ['Instructor Portal', 'Instructor sign-in'],
   ]) {
-    const menu = page.locator('.nav-toggle')
-    if (await menu.isVisible()) await menu.click()
-    await page.locator('#primary-navigation').getByRole('link', { name: linkName, exact: true }).click()
+    const mobile = await page.locator('.mobile-nav').isVisible()
+    await expect(page.locator('nav a[href="/portal"]')).toHaveCount(0)
+    const navigation = mobile ? '.mobile-nav' : '#primary-navigation'
+    const area = linkName === 'Instructor Portal' ? 'footer' : navigation
+    await page.locator(area).getByRole('link', { name: linkName, exact: true }).click()
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
     await expect(page.getByRole('textbox')).toBeVisible()
     expect(await page.getByRole('main').innerText()).not.toMatch(/[㐀-鿿]/)

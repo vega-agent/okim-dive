@@ -1,30 +1,44 @@
-// Home pilot — immersive watercolour (UI-Refactor, Vega 2026-09-07), approved by
-// Jeff 2026-11-19 and ported to Next.js (MVP-SPEC decision #19). Structure and
-// copy follow the pilot verbatim; adaptations: body.home-pilot selectors became
-// a .home-pilot wrapper (SSR/no-JS safe), links are Next Links, and the footer is
-// the unified audited SiteFooter (the pilot predates the M2 footer unification).
 import type { Metadata } from 'next'
+import Image from 'next/image'
 import Link from 'next/link'
-import { getHomeTiomanListing } from '@/lib/trips'
-import HomeTioman from '@/components/home-tioman'
 import SiteFooter from '@/components/site-footer'
 
 export const metadata: Metadata = {
   title: 'Okim Dive - Scuba Diving Adventures in Tioman',
-  description: 'Join us for a dive, a trip, or the next step in your own journey beneath the surface. Dive courses and trips with instructor Iris in Tioman, Malaysia.',
+  description: 'Scuba diving courses in Tioman and dive trips in Malaysia and beyond.',
 }
 
-export const dynamic = 'force-dynamic'
+// Keep reading and keyboard order aligned with the visible layout, even before hydration.
+function Philosophy({ layout }: { layout: 'desktop' | 'mobile' }) {
+  const titleId = `pilot-philosophy-${layout}`
+  return (
+    <section className={`pilot-philosophy philosophy-${layout}`} aria-labelledby={titleId}>
+      <div className="pilot-reading">
+        <h2 id={titleId}>
+          {layout === 'desktop'
+            ? <>Learn with care.<br />Explore with wonder.</>
+            : 'Learn with care. Explore with wonder.'}
+        </h2>
+        <p>Look closer at the reefs, the light, and the life beneath the surface. With patient guidance and room for curiosity, there is always more to discover.</p>
+        <Link className="pilot-text-link" href="/about">About Okim Dive <span aria-hidden="true">↗</span></Link>
+      </div>
+    </section>
+  )
+}
 
-export default async function HomePage() {
-  const tioman = await getHomeTiomanListing()
+const paths = [
+  { title: 'Learn', course: 'Open Water Diver', href: '/courses#open-water', art: '/assets/images/course-open-water.png',
+    description: 'Start with the foundations and gain the skills you need to feel comfortable underwater.' },
+  { title: 'Return', course: 'Scuba Refresher', href: '/courses#refresher', art: '/assets/images/course-scuba-refresher.png',
+    description: 'Been away from diving? Rebuild your comfort and confidence with guidance at your own pace.' },
+  { title: 'Explore', course: 'Dive Trips', href: '/trips', art: '/assets/backgrounds/generated/about-hero-watercolor.webp',
+    description: 'Discover Tioman and the waters beyond.' },
+]
+
+export default function HomePage() {
   return (
     <>
       <div className="home-pilot">
-        {/* Mobile: viewport-fixed ocean environment (the section is too tall for
-            cover-scaling the painting — it would zoom into a blur). Desktop keeps
-            the scrolling section background. */}
-        <div className="pilot-ocean-bg" aria-hidden="true"></div>
         <main id="main-content">
           <section className="pilot-hero" aria-labelledby="pilot-title">
             <div className="pilot-hero-art" aria-hidden="true"></div>
@@ -40,28 +54,28 @@ export default async function HomePage() {
 
           <div className="pilot-ocean">
             <div className="pilot-waterline" aria-hidden="true"></div>
-            <section className="pilot-philosophy" aria-labelledby="pilot-philosophy-title">
-              <div className="pilot-reading">
-                <h2 id="pilot-philosophy-title">Learn with care. Explore with wonder.</h2>
-                <p>Look closer at the reefs, the light, and the life beneath the surface. With patient guidance and room for curiosity, there is always more to discover.</p>
-                <Link className="pilot-text-link" href="/about">Meet Iris and Okim Dive <span aria-hidden="true">↗</span></Link>
-              </div>
-            </section>
+            <Philosophy layout="desktop" />
 
             <section className="pilot-chooser" aria-labelledby="pilot-chooser-title">
               <h2 id="pilot-chooser-title">Find your next dive</h2>
               <div className="pilot-paths">
-                <Link href="/courses" className="pilot-path"><h3>Learn</h3><p>Start with the foundations and gain the skills you need to feel comfortable underwater.</p><span aria-hidden="true">↗</span></Link>
-                <Link href="/courses" className="pilot-path"><h3>Return</h3><p>Been away from diving? Rebuild your comfort and confidence with guidance at your own pace.</p><span aria-hidden="true">↗</span></Link>
-                <Link href="/trips" className="pilot-path"><h3>Explore</h3><p>Discover Tioman and the waters beyond.</p><span aria-hidden="true">↗</span></Link>
+                {paths.map(path => (
+                  <Link key={path.href} href={path.href} className="pilot-path card-link">
+                    <Image src={path.art} alt="" width={74} height={74} />
+                    <h3>{path.title}</h3>
+                    <small>{path.course}</small>
+                    <p>{path.description}</p>
+                    <span className="card-link-arrow" aria-hidden="true">↗</span>
+                  </Link>
+                ))}
               </div>
             </section>
 
-            {tioman && <HomeTioman listing={tioman} />}
+            <Philosophy layout="mobile" />
 
             <section className="pilot-enquiry" aria-labelledby="pilot-enquiry-title">
               <h2 id="pilot-enquiry-title">Where would you like to go next?</h2>
-              <Link className="pilot-button pilot-primary" href="/contact">Talk to us about your next dive</Link>
+              <Link className="pilot-button pilot-primary" href="/contact?interest=not-sure">Talk to us about your next dive</Link>
             </section>
           </div>
         </main>

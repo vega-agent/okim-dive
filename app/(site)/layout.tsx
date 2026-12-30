@@ -1,4 +1,4 @@
-// M2: shared chrome for the six public pages (ported from legacy-static/*.html).
+// M2: shared chrome for the public pages (ported from legacy-static/*.html).
 // Navbar + i18n/motion effects live here; each page renders its own hero, main,
 // and SiteFooter (trips keeps its historical footer variant for parity).
 import Navbar from '@/components/navbar'

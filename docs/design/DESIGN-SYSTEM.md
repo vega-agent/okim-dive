@@ -166,7 +166,7 @@ padding: 24px;
 box-shadow: rgba(69,123,157,0.08) 0px 2px 8px, rgba(0,0,0,0.04) 0px 1px 3px;
 transition: all 0.2s ease;
 ```
-- Hover: `transform: translateY(-4px); box-shadow: rgba(69,123,157,0.12) 0px 4px 16px, rgba(0,0,0,0.06) 0px 2px 6px;`
+- For a single destination covering the whole card, follow [Clickable cards](#clickable-cards).
 
 **Feature Card (Icon + Text)**
 - Background: `#ffffff`
@@ -273,8 +273,9 @@ letter-spacing: 0.5px;
 - **Journey track:** Use for ordered progress such as course levels or booking steps. Keep labels short and pair each stage with a restrained numbered marker.
 - **Icon-led scanning:** Use consistent inline SVG icons for equipment, experience level, safety, duration, and destinations. Icons must clarify content, not decorate empty space.
 - **Progressive reveal:** Use the shared `site-motion.js` reveal behavior for section and node entrances. Content remains visible without JavaScript and all motion yields to `prefers-reduced-motion`.
-- **Page-specific rhythm:** Home uses depth, About uses story, Courses uses progression, Trips uses destination flow, Gallery uses image chapters, and Contact uses calm conversion.
+- **Page-specific rhythm:** Home uses depth, About uses story, Courses uses progression, Trips uses destination flow, and Contact uses calm conversion.
 - **Title-led sections:** Prefer one clear heading followed by purposeful supporting copy. Decorative kickers are not part of the default hierarchy.
+- **Mobile ocean artwork** — At 968px and below, preserve the watercolor aspect ratio with cover crops anchored to the surface and seabed. Let the intervening water grow with the content. Check both languages, phone landscape and an expanded course package or FAQ. Keep the signed-in Portal and My Okim paintings independent.
 - **Shared watercolor surfaces:** Reuse `.intro-content` for editorial reading and CTA blocks that need a translucent watercolor wash. Keep product cards separate from this surface contract.
 - **Trip detail dialog:** Present data-driven trip information in a readable sequence: atmospheric header, compact key-fact strip, two-column detail sections on desktop, single-column stacking on mobile, then planning note and CTA. Render `included` and `additionalCosts` as separate sections; never imply a universal package.
 - **Mobile fallback:** Horizontal journeys stack vertically with directional markers; never require horizontal scrolling or scroll hijacking.
@@ -301,8 +302,28 @@ letter-spacing: 0.5px;
 - Easing: `ease` (natural)
 - Apply to: hover, focus, active states
 
+### Clickable cards
+
+Use the Contact social cards as the reference for every whole-card link, including illustrated rows such as Home’s Learn, Return and Explore. Keep the existing layout and artwork.
+
+- Put `.card-link` on the native link and include `<span class="card-link-arrow" aria-hidden="true">↗</span>`. Reuse the rules in `styles/redesign.css` and touch handling in `src/components/site-motion.tsx`. Reserve the right edge for the arrow and bubbles.
+- On fine-pointer hover or keyboard focus, lift the card 4px over 220ms, deepen its shadow and raise the arrow 4px inside a dark ocean circle with white ink. Three bubbles rise once over 850ms. Use ease-out and keep text free of underlines. Show a 3px focus outline with 4px offset.
+- On press, return to baseline and scale to 98% over 80ms. Release on lift, cancellation or scroll. Never delay navigation to finish an animation.
+- With reduced motion, keep contrast and focus cues. Skip lift, scaling, arrow travel and bubbles.
+- Only apply this pattern when the entire surface has one destination. Keep ordinary buttons, inline links, disclosure controls and cards containing separate actions independent. Never nest controls in the link.
+
+#### Touch discovery
+
+On devices with a coarse primary pointer and no hover, play the bubbles once when a card first enters view. Float the arrow up 5px and settle over 850ms. Stagger rows entering together by 150ms. Start a 400ms water ripple at the touch point and cancel it when scrolling takes over. The Courses disclosures also show the introductory cue at widths up to 640px for compact previews.
+
+Use the shared intersection observer. Animate only transform and opacity for these cues. No extra assets, scroll handlers, loops or navigation delays. Skip both effects for reduced motion.
+
+#### Courses disclosures
+
+All FAQ questions and package details use native `details` and `summary`. Apply the interaction to the summary only. Hover and keyboard focus fill the plus circle and raise bubbles. At every width, group course questions under three topic summaries with circular watercolour illustrations, short descriptions and chevrons. Use the mask for suitability, the compass for planning and the diver for in-water questions. Above 968px, enlarge illustrations to 80px and align questions with the topic text. Keep chevrons in a 2rem square with border-box sizing and a 50% radius. Open the first topic by default and allow one topic open at a time. Separate questions with fine dividers and keep tap targets at least 48px tall. Keep each row in place on hover. On touch, float and fill the symbol on entry and ripple at the touch point. When a question or package opens, rotate to a white minus, replay the bubbles and retain a pale header tint until closed. Keep the answer still and free of header shadows. With reduced motion, preserve the symbol, fill, tint and focus ring. Leave course enquiry buttons independent.
+
 ### Hover Effects
-- **Cards**: `transform: translateY(-4px);` shadow intensifies
+- **Whole-card links** follow [Clickable cards](#clickable-cards).
 - **Buttons**: `transform: translateY(-2px);` shadow intensifies
 - **Links**: `color` darkens, `text-decoration: underline`
 - **Images**: `transform: scale(1.02);` subtle zoom
@@ -433,15 +454,14 @@ letter-spacing: 0.5px;
 
 ## 12. Page Templates (marketing pages)
 
-> These describe the six migrated public pages (existing implementations are the reference). New routes from `MVP-SPEC.md` §10 — `/trips/[slug]`, `/book/[tripSlug]`, `/my`, `/portal`, `/refund-policy`, `/privacy`, `/terms` — follow §13 plus the original page's compositional patterns.
+> These describe the five public marketing pages (existing implementations are the reference). New routes from `MVP-SPEC.md` §10 — `/trips/[slug]`, `/book/[tripSlug]`, `/my`, `/portal`, `/refund-policy`, `/privacy`, `/terms` — follow §13 plus the original page's compositional patterns.
 
-### Home Page (pilot, approved 2026-11-19 — MVP-SPEC decision #19)
-1. **Pilot hero**: full-viewport sunlit-surface → underwater watercolor scene, "Explore the Ocean With Wonder", Explore Courses / View Trips actions
-2. **Painted waterline**: one-shot crossing enhancement (bounded, reduced-motion safe); no continuous ambient animation on home
-3. **Philosophy**: "Learn with care. Explore with wonder." reading wash + Meet Iris link
-4. **Chooser**: Learn / Return / Explore — three parallel paths (not certification steps)
-5. **Tioman feature**: honest "On request" invitation for certified divers
-6. **Enquiry ending**: one primary CTA to contact; unified footer
+### Home Page (desktop Version F and mobile Option B, selected 29 December 2026)
+
+- Above 968px keep the original full-height underwater hero, waterline, philosophy, Learn / Return / Explore descriptions, enquiry and shared footer. Use a single layer of soft sunlight across the ocean painting. Keep the individual sections transparent and leave text shadows off.
+- At 968px and below use a shorter centred hero and painted waterline. Follow with illustrated choices, the diver painting and philosophy. Keep the enquiry and shared footer reachable above the mobile navigation.
+- Use the same three circular illustrations on both layouts. Learn and Return open Open Water and Refresher on Courses. Explore opens Trips, which owns Tioman and scheduled departures.
+- Keep one visible teaching story and an About link in reading order at each size. Keep the bounded waterline animation and reduced-motion fallback.
 
 ### About Page
 1. **Hero**: "About Okim Dive"

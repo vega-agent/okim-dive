@@ -96,7 +96,6 @@ Scope, flows, rules, and schema are defined in `docs/design/MVP-SPEC.md` (approv
 /courses             Dive courses offered (inquiry-only in v1)
 /trips               Dive trips (Tioman + overseas), from database
 /trips/[slug]        Trip detail + "Book this trip"
-/gallery             Verified Okim Dive photography and visual stories
 /contact             Contact information + inquiry form → portal
 /book/[tripSlug]     Scheduled overseas checkout (guest or signed-in member)
 /my                  My Okim — read-only My Trips + My Rewards
@@ -328,7 +327,6 @@ Scope, flows, rules, and schema are defined in `docs/design/MVP-SPEC.md` (approv
 ### Phase 5: Growth (Post-Launch)
 - [ ] Add blog/tips section
 - [x] Bilingual support (EN/CN) — live on static site; preserved and extended in migration
-- [x] Photo gallery — live; verified-imagery rules apply
 - [ ] Testimonials section
 - [ ] CMS migration (if needed) — headless WordPress doc remains deferred; portal already gives Iris self-service trip/policy editing
 

@@ -15,7 +15,7 @@
 Okim Dive is Iris's freelance dive business (Tioman, Malaysia): dive courses and overseas dive trips. The MVP turns the existing static marketing site into a production-intent Next.js application with a booking portal, while preserving the approved watercolor editorial design, bilingual content, and accessibility.
 
 **In scope (v1):**
-- Public website: home, about, courses, trips (+ trip detail), gallery, contact — migrated to Next.js, design preserved.
+- Public website: home, about, courses, trips (+ trip detail), contact — migrated to Next.js, design preserved.
 - Overseas trip booking supports one diver per reservation, as a guest or signed-in member. Iris verifies external payments and retains receipts and invoices in the portal.
 - Instructor portal: inquiries, trips, bookings, payment verification, points ledger, refund-policy editor, settings and on-platform Trip Messages (#32).
 - Customer area "My Okim": Upcoming / Past / Points / Profile tabs; bookings and points read-only, with authorized profile/equipment editing.
@@ -165,7 +165,6 @@ Portal policy edits continue to create new versions. The owner-authorized seed u
 | `/courses` | Course overview + inquiry (no booking in v1) |
 | `/trips` | Trip list from DB; honest sample labels |
 | `/trips/[slug]` | Trip detail + "Book this trip" (replaces the static dialog-only flow) |
-| `/gallery` | Verified imagery / clearly-labelled illustration |
 | `/contact` | Inquiry form → DB `inquiries` table (server action) |
 | `/refund-policy`, `/privacy`, `/terms` | Versioned public policy pages |
 
@@ -292,7 +291,7 @@ Per the repo content gate, none of these are published as fact until confirmed:
 7. Iris's receiving bank/PayNow details (entered in portal settings at runtime, never in repo).
 8. Contact email and response-time expectations. The public WhatsApp number was confirmed on 8 December 2026 and is managed in Portal Settings.
 9. Terms/waiver and privacy policy text (legal review advisable for production).
-10. Verified photography for gallery/trips (no generated art labelled as real).
+10. Verified photography for trips (no generated art labelled as real).
 11. Minimum participants to run each trip.
 12. Push access to `vega-agent/okim-dive` remote, or fork/branch strategy.
 13. Organizer answer on Hashmeta eligibility (§15) — send today.

@@ -168,7 +168,7 @@ When trip details vary, avoid page-wide package promises. Use one honest, title-
 
 Trip detail dialogs should reveal the destination story and practical information progressively: summary and key facts first, then highlights, itinerary, included items, additional costs, and planning notes. Sample records must keep their sample status and placeholder notes visible.
 
-### Gallery
+### Trip photography
 
 Let the imagery carry the emotion. Use short captions and context that encourage visitors to look closely rather than making unsupported claims about photography or experiences.
 

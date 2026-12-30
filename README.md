@@ -24,7 +24,7 @@ Bilingual dive website and booking application for Iris’s Okim Dive business. 
 | `legacy-static/`, `data/trips/` | Historical site and trip seed material, not the live application |
 | `docs/plans/` | Feature designs, implementation plans and dated verification records. See [current status](docs/STATUS.md) for remaining work. |
 
-Public routes include `/`, `/about`, `/courses`, `/trips`, `/trips/[slug]`, `/gallery`, `/contact`, and policy pages. `/book` redirects to the trip list. At `/book/[tripSlug]`, a diver can reserve a scheduled overseas departure as a guest or sign in as a member. Eligible guests later verify their booking email in `/myokim` to claim points. `/portal` and its trip/policy editors require instructor access. Iris manages registration invitations under **Portal → Divers**. Invited divers use the personal or capped link and verify their email before opening My Okim or returning to checkout. Invoice and receipt routes require authorization.
+Public routes include `/`, `/about`, `/courses`, `/trips`, `/trips/[slug]`, `/contact`, and policy pages. `/book` redirects to the trip list. At `/book/[tripSlug]`, a diver can reserve a scheduled overseas departure as a guest or sign in as a member. Eligible guests later verify their booking email in `/myokim` to claim points. `/portal` and its trip/policy editors require instructor access. Iris manages registration invitations under **Portal → Divers**. Invited divers use the personal or capped link and verify their email before opening My Okim or returning to checkout. Invoice and receipt routes require authorization.
 
 ## Local development
 

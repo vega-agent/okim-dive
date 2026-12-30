@@ -73,7 +73,7 @@ for (const locale of ['en', 'zh']) {
         await pool.query("update trips set sales_mode='historical_demo' where id=$1", [id])
       }
       await submit.click()
-      await expect(page.getByRole('alert')).toBeVisible()
+      await expect(page.locator('.contact-form').getByRole('alert')).toBeVisible()
       await expect(interest).toHaveValue('')
       await expect(publicOption).toHaveCount(0)
       await expect(page.locator('#message')).toHaveValue(draft)

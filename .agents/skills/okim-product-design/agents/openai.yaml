@@ -1,0 +1,4 @@
+interface:
+  display_name: "Okim Dive Product Design"
+  short_description: "Plan and review Okim Dive journeys on mobile and desktop"
+  default_prompt: "Use $okim-product-design to audit the customer journey across mobile and desktop in English and Simplified Chinese before proposing changes."

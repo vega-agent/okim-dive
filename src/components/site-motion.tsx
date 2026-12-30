@@ -1,9 +1,12 @@
 'use client'
 
-// M2 port of scripts/site/site-motion.js — same reveal behavior, mobile menu,
+// M2 port of scripts/site/site-motion.js — same reveal behavior,
 // and scrolled-nav handling, with prefers-reduced-motion fallback preserved.
 import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
+
+const courseRows = '.faq-topic > summary, .faq-item > summary, .course-pricing summary'
+const motionTargets = `.card-link, ${courseRows}`
 
 const revealSelectors = [
   '.hero-content',
@@ -15,17 +18,13 @@ const revealSelectors = [
   '.course-card',
   '.journey-node',
   '.trip-card',
-  '.method-card',
-  '.gallery-item',
+  '.card-link',
   '.process-step',
   '.form-content',
   '.trip-planning-note',
-  '.gallery-cta .cta-content',
   // Home pilot (motion pass 2026-11-20): gentle rise for the journey sections.
   '.pilot-philosophy .pilot-reading',
   '.pilot-chooser h2',
-  '.pilot-path',
-  '.pilot-tioman .pilot-reading',
   '.pilot-enquiry',
 ]
 
@@ -33,82 +32,7 @@ export default function SiteMotion() {
   const pathname = usePathname()
 
   useEffect(() => {
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     document.documentElement.classList.add('motion-ready')
-
-    function prepareReveals() {
-      const elements = document.querySelectorAll(revealSelectors.join(','))
-      elements.forEach((element, index) => {
-        if (element.classList.contains('motion-reveal')) return
-        element.classList.add('motion-reveal')
-        if (element.matches('.feature-card, .quick-link-card, .course-card, .trip-card, .method-card, .gallery-item, .pilot-path')) {
-          ;(element as HTMLElement).style.setProperty('--reveal-delay', `${Math.min(index % 4, 3) * 70}ms`)
-        }
-      })
-      return elements
-    }
-
-    function showAll() {
-      document.querySelectorAll('.motion-reveal').forEach((element) => {
-        element.classList.add('is-visible')
-      })
-    }
-
-    let observer: IntersectionObserver | null = null
-    function setupObserver() {
-      observer?.disconnect()
-      const elements = prepareReveals()
-      if (reduceMotion.matches || !('IntersectionObserver' in window)) {
-        showAll()
-        return
-      }
-      observer = new IntersectionObserver((entries, currentObserver) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return
-          entry.target.classList.add('is-visible')
-          currentObserver.unobserve(entry.target)
-        })
-      }, { rootMargin: '0px 0px -10% 0px', threshold: 0.08 })
-      elements.forEach((element) => observer!.observe(element))
-    }
-
-    function setupMobileMenu() {
-      const getElements = () => ({
-        toggle: document.querySelector('.nav-toggle'),
-        menu: document.getElementById('primary-navigation'),
-      })
-      const closeMenu = () => {
-        const { toggle, menu } = getElements()
-        if (!toggle || !menu) return
-        menu.classList.remove('active')
-        toggle.setAttribute('aria-expanded', 'false')
-        document.body.classList.remove('menu-open')
-      }
-      const onClick = (event: MouseEvent) => {
-        const target = event.target as Element | null
-        const { toggle, menu } = getElements()
-        if (!toggle || !menu || !target) return
-        if (target.closest('.nav-toggle')) {
-          const isOpen = menu.classList.toggle('active')
-          toggle.setAttribute('aria-expanded', String(isOpen))
-          document.body.classList.toggle('menu-open', isOpen)
-        } else if (target.closest('#primary-navigation a')) {
-          closeMenu()
-        }
-      }
-      const onKeydown = (event: KeyboardEvent) => {
-        if (event.key === 'Escape' && document.querySelector('#primary-navigation.active')) {
-          closeMenu()
-          ;(document.querySelector('.nav-toggle') as HTMLElement | null)?.focus()
-        }
-      }
-      document.addEventListener('click', onClick)
-      document.addEventListener('keydown', onKeydown)
-      return () => {
-        document.removeEventListener('click', onClick)
-        document.removeEventListener('keydown', onKeydown)
-      }
-    }
 
     function setupNavigation() {
       const navbar = document.querySelector('.navbar')
@@ -129,28 +53,44 @@ export default function SiteMotion() {
       }
     }
 
-    function syncMotionPreference(event: MediaQueryListEvent) {
-      if (event.matches) showAll()
-      else setupObserver()
-    }
-
-    const cleanupNavigation = setupNavigation()
-    const cleanupMenu = setupMobileMenu()
-    setupObserver()
-    if (typeof reduceMotion.addEventListener === 'function') {
-      reduceMotion.addEventListener('change', syncMotionPreference)
-    }
-
-    return () => {
-      cleanupNavigation()
-      cleanupMenu()
-      observer?.disconnect()
-      if (typeof reduceMotion.removeEventListener === 'function') {
-        reduceMotion.removeEventListener('change', syncMotionPreference)
-      }
-    }
-    // Navbar/menu/nav listeners attach once; reveals re-run per route below.
+    return setupNavigation()
   }, [])
+
+  // Touch browsers may defer :active until release. Native links still own navigation.
+  useEffect(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const events = new AbortController()
+    const options = { signal: events.signal, passive: true }
+    const targets = document.querySelectorAll<HTMLElement>(motionTargets)
+    if (!targets.length) return
+    targets.forEach(card => {
+      const release = () => card.removeAttribute('data-pressed')
+      card.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.pointerType !== 'touch') return
+        const bounds = reduce.matches ? null : card.getBoundingClientRect()
+        card.dataset.pressed = ''
+        if (!bounds || !card.animate) return
+        const ripple = document.createElement('span')
+        ripple.className = 'touch-ripple'
+        ripple.style.left = `${event.clientX - bounds.left}px`
+        ripple.style.top = `${event.clientY - bounds.top}px`
+        card.append(ripple)
+        // Cleanup also runs when motion preferences change before the first frame.
+        const wave = ripple.animate([
+          { transform: 'translate(-50%, -50%) scale(.12)', opacity: 1 },
+          { transform: 'translate(-50%, -50%) scale(1)', opacity: 0 },
+        ], { duration: 400, easing: 'ease-out' })
+        wave.onfinish = wave.oncancel = () => ripple.remove()
+      }, options)
+      card.addEventListener('pointerup', release, options)
+      card.addEventListener('pointercancel', () => {
+        release()
+        card.querySelectorAll('.touch-ripple').forEach(ripple => ripple.remove())
+      }, options)
+      card.addEventListener('lostpointercapture', release, options)
+    })
+    return () => events.abort()
+  }, [pathname])
 
   useEffect(() => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -198,7 +138,7 @@ export default function SiteMotion() {
     elements.forEach((element, index) => {
       if (element.classList.contains('motion-reveal')) return
       element.classList.add('motion-reveal')
-      if (element.matches('.feature-card, .quick-link-card, .course-card, .trip-card, .method-card, .gallery-item, .pilot-path')) {
+      if (element.matches('.feature-card, .quick-link-card, .course-card, .trip-card, .card-link')) {
         ;(element as HTMLElement).style.setProperty('--reveal-delay', `${Math.min(index % 4, 3) * 70}ms`)
       }
       if (reduceMotion.matches) element.classList.add('is-visible')
@@ -207,17 +147,40 @@ export default function SiteMotion() {
       elements.forEach((element) => element.classList.add('is-visible'))
       return waterlineCleanup
     }
+    const touch = window.matchMedia('(hover: none) and (pointer: coarse)')
+    const compact = window.matchMedia('(max-width: 640px)')
     const observer = new IntersectionObserver((entries, currentObserver) => {
+      let stagger = 0
       entries.forEach((entry) => {
         if (!entry.isIntersecting) return
-        entry.target.classList.add('is-visible')
+        const target = entry.target as HTMLElement
+        const discover = touch.matches ? target.matches(motionTargets) : compact.matches && target.matches(courseRows)
+        if (discover && !reduceMotion.matches) {
+          target.style.setProperty('--cue-delay', `${stagger++ * 150}ms`)
+          target.classList.add('touch-cue')
+        }
+        target.classList.add('is-visible')
         currentObserver.unobserve(entry.target)
       })
     }, { rootMargin: '0px 0px -10% 0px', threshold: 0.08 })
     elements.forEach((element) => {
       if (!element.classList.contains('is-visible')) observer.observe(element)
     })
+    if (touch.matches || compact.matches) {
+      document.querySelectorAll(courseRows).forEach(row => observer.observe(row))
+    }
+    const stopReveals = () => {
+      if (!reduceMotion.matches) return
+      observer.disconnect()
+      elements.forEach(element => element.classList.add('is-visible'))
+      document.querySelectorAll('.touch-cue').forEach(row => {
+        row.classList.remove('touch-cue')
+      })
+      document.querySelectorAll('.touch-ripple').forEach(ripple => ripple.remove())
+    }
+    reduceMotion.addEventListener?.('change', stopReveals)
     return () => {
+      reduceMotion.removeEventListener?.('change', stopReveals)
       waterlineCleanup()
       observer.disconnect()
     }

@@ -17,11 +17,6 @@
       "permanent": true
     },
     {
-      "source": "/gallery.html",
-      "destination": "/gallery",
-      "permanent": true
-    },
-    {
       "source": "/contact.html",
       "destination": "/contact",
       "permanent": true

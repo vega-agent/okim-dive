@@ -1,4 +1,3 @@
-// M2 port of legacy-static/contact.html (design preserved verbatim).
 // M3: the form submits via server action to the inquiries table.
 import type { Metadata } from 'next'
 import SiteFooter from '@/components/site-footer'
@@ -20,6 +19,13 @@ export default async function ContactPage({searchParams: searchParamsPromise}: {
   const requested = typeof searchParams.interest === 'string' ? searchParams.interest : ''
   const interest = isStaticContactInterest(requested) || trips?.some(trip => trip.value === requested) ? requested : ''
   const withdrawn = trips !== null && !interest && (requested.startsWith('trip:') || requested === tiomanEnquiryInterest)
+
+  const methods = [
+    ...(whatsapp ? [{ title: 'WhatsApp', icon: '💬', href: 'https://wa.me/' + whatsapp.slice(1), detail: whatsapp }] : []),
+    { title: 'Instagram', icon: '📸', href: socialLinks.instagram, detail: '@okim_dive' },
+    { title: 'Facebook', icon: '👥', href: socialLinks.facebook, detail: 'View Page' },
+    { title: 'XiaoHongShu', icon: '📕', href: socialLinks.xiaohongshu, detail: 'View Page' },
+  ]
 
   return (
     <>
@@ -50,48 +56,14 @@ export default async function ContactPage({searchParams: searchParamsPromise}: {
           <div className="container">
             <h2 className="section-title">Other Ways to Reach Us</h2>
             <div className="methods-grid">
-              {whatsapp && <div className="method-card">
-                <div className="method-icon">💬</div>
-                <h3>WhatsApp</h3>
-                <p>A direct way to ask about courses, Tioman diving, or an organised trip</p>
-                <a href={'https://wa.me/' + whatsapp.slice(1)} className="btn btn-primary" target="_blank" rel="noreferrer">
-                  Message Us
+              {methods.map(({ title, icon, href, detail }) => (
+                <a key={title} className="method-card card-link" href={href} target="_blank" rel="noopener noreferrer">
+                  <span className="method-icon" aria-hidden="true">{icon}</span>
+                  <h3>{title}</h3>
+                  <span className="method-info">{detail}</span>
+                  <span className="card-link-arrow" aria-hidden="true">↗</span>
                 </a>
-                <p className="method-info">{whatsapp}</p>
-              </div>}
-
-              {/* Instagram */}
-              <div className="method-card">
-                <div className="method-icon">📸</div>
-                <h3>Instagram</h3>
-                <p>See the places, light, and life that keep us looking beneath the surface</p>
-                <a href={socialLinks.instagram} className="btn btn-primary" target="_blank" rel="noreferrer">
-                  @okim_dive
-                </a>
-                <p className="method-info">DM us anytime</p>
-              </div>
-
-              {/* Facebook */}
-              <div className="method-card">
-                <div className="method-icon">👥</div>
-                <h3>Facebook</h3>
-                <p>Connect with our diving community and get updates</p>
-                <a href={socialLinks.facebook} className="btn btn-primary" target="_blank" rel="noreferrer">
-                  Visit Page
-                </a>
-                <p className="method-info">Send us a message</p>
-              </div>
-
-              {/* XiaoHongShu */}
-              <div className="method-card">
-                <div className="method-icon">📕</div>
-                <h3>XiaoHongShu</h3>
-                <p>See the places, light, and life that keep us looking beneath the surface</p>
-                <a href={socialLinks.xiaohongshu} className="btn btn-primary" target="_blank" rel="noreferrer">
-                  View Page
-                </a>
-                <p className="method-info">DM us anytime</p>
-              </div>
+              ))}
             </div>
           </div>
         </section>

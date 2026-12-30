@@ -17,7 +17,6 @@ export default function SiteFooter() {
             <ul className="footer-links">
               <li><Link href="/courses">Courses</Link></li>
               <li><Link href="/trips">Trips</Link></li>
-              <li><Link href="/gallery">Gallery</Link></li>
               <li><Link href="/contact">Contact</Link></li>
             </ul>
           </div>
@@ -40,6 +39,7 @@ export default function SiteFooter() {
           </div>
         </div>
         <div className="footer-bottom">
+          <Link className="footer-portal" href="/portal" prefetch={false}>Instructor Portal</Link>
           {/* Single text node: the i18n dictionary matches the whole sentence. */}
           <p>{'© 2026 Okim Dive. All rights reserved.'}</p>
         </div>

@@ -1,11 +1,9 @@
 import { unstable_noStore as noStore } from 'next/cache'
-import { and, eq, notInArray } from 'drizzle-orm'
 import { db } from '@/db'
 import { trips } from '@/db/schema'
-import { publicTripFilter } from './public-trip-filter'
 import { readPublishedTripOffers } from './trip-offer'
 import { tripRequirementLines } from './trip-requirements'
-import { isScheduledDeparture, tiomanEnquirySlug, tripEnquiryHref } from './trip-sales'
+import { isScheduledDeparture, tripEnquiryHref } from './trip-sales'
 
 type TripRow = typeof trips.$inferSelect
 
@@ -57,21 +55,6 @@ export async function getTrips(): Promise<Trip[] | null> {
     return rows.map(rowToTrip)
   } catch {
     console.error('[trips] Catalogue database read failed.')
-    return null
-  }
-}
-
-export async function getHomeTiomanListing() {
-  noStore()
-  if (!db) return null
-  try {
-    const [row] = await db.select({ titleEn: trips.titleEn, titleZh: trips.titleZh,
-      summaryEn: trips.summaryEn, summaryZh: trips.summaryZh }).from(trips)
-      .where(and(publicTripFilter(), eq(trips.slug, tiomanEnquirySlug), eq(trips.salesMode, 'on_demand'),
-        notInArray(trips.status, ['cancelled', 'departed', 'completed']))).limit(1)
-    return row ?? null
-  } catch {
-    console.error('[home] Tioman listing could not be loaded.')
     return null
   }
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import type { Trip } from '@/lib/trips'
 import { useLocale, type Locale } from '@/lib/use-locale'
 
@@ -69,7 +70,7 @@ function TripDialog({ trip, locale, onClose }: { trip: Trip; locale: Locale; onC
         </div>
         <div className="trip-dialog-footer">
           {copy.notes && <p className={trip.sample ? 'trip-note trip-note-sample' : 'trip-note'}>{copy.notes}</p>}
-          <a className="btn btn-primary" href={trip.enquiryHref}>{copy.inquiryLabel || (zh ? '咨询此行程' : 'Ask about this trip')}</a>
+          <Link prefetch={false} className="btn btn-primary" href={trip.enquiryHref}>{copy.inquiryLabel || (zh ? '咨询此行程' : 'Ask about this trip')}</Link>
         </div>
       </div>
     </dialog>
@@ -101,7 +102,7 @@ export default function TripsGrid({ trips }: { trips: Trip[] | null }) {
                 {rows.map(([label, value]) => <li key={label}><strong>{label}{zh ? '：' : ':'}</strong> {value}</li>)}
               </ul>}
               {trip.detailHref
-                ? <a className="btn btn-primary" href={trip.detailHref}>{details}</a>
+                ? <Link prefetch={false} className="btn btn-primary" href={trip.detailHref}>{details}</Link>
                 : <button className="btn btn-primary trip-details-trigger" type="button" data-trip-id={trip.slug} onClick={() => setSelected(trip)}>{details}</button>}
             </div>
           </article>

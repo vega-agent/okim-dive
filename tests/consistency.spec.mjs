@@ -3,18 +3,18 @@ import { test, expect } from '@playwright/test';
 // Post-migration consistency suite (design audit 2026-11-19).
 // Replaces tests/parity.spec.mjs: M2 pixel/text parity against the frozen static
 // original was verified and recorded (see M2-PARITY-REPORT). The site now carries
-// approved improvements (unified footer, honest gallery empty state, full CN
+// approved improvements (unified footer, full CN
 // coverage incl. attributes), so this suite guards the NEW invariants instead:
 //   1. Identical footer on every page, EN and CN.
 //   2. CN mode leaves no untranslated English copy (text, placeholders, optgroups).
 //   3. The trip dialog is fully translated in CN.
 //   4. Toggling back to English restores the original copy.
 
-const routes = ['/', '/about', '/courses', '/trips', '/gallery', '/contact'];
+const routes = ['/', '/about', '/courses', '/trips', '/contact'];
 
 // Brand/proper nouns that legitimately stay Latin in CN mode.
 const ALLOW = [
-  'Okim Dive', 'OKIM Dive', 'OKIM', 'PADI', 'SSI', 'NAUI', 'CMAS', 'CPR', 'BCD',
+  '我的 Okim', 'Okim Dive', 'OKIM Dive', 'OKIM', 'PADI', 'SSI', 'NAUI', 'CMAS', 'CPR', 'BCD',
   'WhatsApp', 'Instagram', 'Facebook', 'XiaoHongShu', '@okim_dive', 'English',
   'RM', 'USD', 'MYR', 'SGD', 'DM', 'Iris',
 ];
@@ -56,6 +56,9 @@ test('footer is identical on every page (EN and CN)', async ({ page }) => {
   for (const route of routes) {
     await page.goto(route);
     await page.locator('.footer').waitFor({ state: 'attached' });
+    await expect(page.locator('a[href="/gallery"], a[href="/gallery.html"]')).toHaveCount(0);
+    await expect(page.locator('footer a[href*="instagram.com/"]')).toHaveCount(1);
+    if (route === '/contact') await expect(page.locator('main a[href*="instagram.com/"]')).toHaveCount(1);
     footers.en.add((await page.locator('.footer').innerText()).replace(/\s+/g, ' ').trim());
     await setLang(page, 'zh');
     footers.zh.add((await page.locator('.footer').innerText()).replace(/\s+/g, ' ').trim());
@@ -103,3 +106,30 @@ for (const route of routes) {
     expect(enTexts.some((t) => t.includes('Quick Links')), 'EN restore failed').toBe(true);
   });
 }
+test('compact ocean artwork keeps its proportions as the page grows', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const route of routes) {
+    await page.goto(route);
+    const ocean = page.locator('.pilot-ocean, main.ocean-journey');
+    const layers = () => ocean.evaluate(el => ['::before', '::after'].map(layer => {
+      const style = getComputedStyle(el, layer);
+      return { size: style.backgroundSize, height: parseFloat(style.height), pointer: style.pointerEvents };
+    }));
+    const baseline = await layers();
+    for (const layer of baseline) {
+      expect(layer.size).toMatch(/cover$/);
+      expect(layer.height).toBeGreaterThan(0);
+      expect(layer.height).toBeLessThanOrEqual(390 * 1.3);
+      expect(layer.pointer).toBe('none');
+    }
+    if (route === '/courses') {
+      await page.locator('.course-pricing summary').first().click();
+      await page.locator('.faq-item:visible summary').first().click();
+      expect(await layers()).toEqual(baseline);
+    }
+    if (route === '/about') {
+      const frame = await page.locator('.photo-frame').boundingBox();
+      expect(frame.width / frame.height).toBeCloseTo(1.5, 2);
+    }
+  }
+});

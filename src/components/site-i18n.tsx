@@ -11,10 +11,10 @@ const original = new WeakMap<Text, string>()
 const originalAttr = new WeakMap<Element, Record<string, string>>()
 const normalize = (value: string) => value.replace(/\s+/g, ' ').trim()
 
-// Attributes carrying user-visible text. The lang/nav toggles and journey track
+// Attributes carrying user-visible text. The language switcher and journey track
 // set their aria-labels explicitly in applyLanguage, so they are skipped here.
 const TRANSLATABLE_ATTRS = ['placeholder', 'aria-label']
-const ATTR_SKIP_SELECTOR = '[data-lang-toggle], .nav-toggle, .journey-track'
+const ATTR_SKIP_SELECTOR = '[data-lang-toggle], .journey-track'
 
 function translateAttrs(el: Element, language: string) {
   if (el.matches(ATTR_SKIP_SELECTOR)) return
@@ -87,9 +87,6 @@ export default function SiteI18n() {
         button.setAttribute('aria-label', language === 'zh' ? 'Switch to English' : '切换到简体中文')
         button.setAttribute('aria-pressed', String(language === 'zh'))
       })
-      document.querySelectorAll('.nav-toggle').forEach((button) => {
-        button.setAttribute('aria-label', language === 'zh' ? '切换导航菜单' : 'Toggle navigation')
-      })
       document.querySelectorAll('.journey-track').forEach((track) => {
         track.setAttribute('aria-label', language === 'zh' ? '潜水课程进阶路径' : 'Diving course progression')
       })
@@ -105,6 +102,11 @@ export default function SiteI18n() {
       let savedLanguage = 'en'
       try { savedLanguage = localStorage.getItem('okim-language') || 'en' } catch { /* Use visible English fallback. */ }
       applyLanguage(mountedRef.current ? languageRef.current : savedLanguage)
+      // Translated cards above a deep link can shrink after Next scrolls.
+      if (pathname === '/courses' && languageRef.current === 'zh' && location.hash) {
+        const target = document.getElementById(location.hash.slice(1))
+        if (target?.matches('.core-courses-grid .course-card')) target.scrollIntoView({ behavior: 'instant' })
+      }
       mountedRef.current = true
     }
     const timer = mountedRef.current ? window.setTimeout(reapply, 0) : (reapply(), 0)

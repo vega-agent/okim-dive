@@ -208,7 +208,7 @@ Border: 1px solid #E0E0E0 (very light)
 Border-radius: 8px
 Padding: 24px
 Shadow: 0 2px 8px rgba(0,0,0,0.05) (very soft)
-Hover: Lift 4px, shadow increases
+Whole-card links follow §6.2
 ```
 
 **Usage**
@@ -297,7 +297,7 @@ xl: 32px
 - Use for: Hover states, page transitions, modal opens
 
 ### 6.2 Hover Effects
-- Cards: Lift 4px, increase shadow
+- Whole-card links follow the [Contact card motion standard](DESIGN-SYSTEM.md#clickable-cards). Lift 4px, fill the arrow circle and play one short bubble animation. Press gently inward on tap. Keep text free of underlines and respect reduced motion. Cards with separate buttons keep their own controls.
 - Buttons: Darken 10%, lift 2px
 - Links: Underline appears
 - Images: Slight scale (1.02-1.05)

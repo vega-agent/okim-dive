@@ -28,12 +28,11 @@ This is the concise implementation guide for all agents. Start with `AGENTS.md`;
 - **About:** Iris, love of the sea, and why Okim Dive is more than certification.
 - **Courses:** course choice, progressive learning, safety, package facts, and preparation.
 - **Trips:** Tioman Island and other destinations as one dive journey; explain on-demand or fixed-date differences only when useful.
-- **Gallery:** honest visual appreciation and verified imagery.
 - **Contact:** direct form-led conversion; alternative contact methods stay secondary.
 
 ## Structure and visual guardrails
 
-- Preserve the six public marketing pages and the approved Next.js booking, My Okim, policy and instructor routes defined in MVP-SPEC.md.
+- Preserve the five public marketing pages and the approved Next.js booking, My Okim, policy and instructor routes defined in MVP-SPEC.md.
 - Use one hero title plus one concise supporting line.
 - Prefer title-only section headings unless supporting copy adds information.
 - Do not add decorative kickers, separator lines, cards, badges, icons, or paragraphs without a clear purpose.
