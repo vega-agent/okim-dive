@@ -39,7 +39,7 @@
 
 - [x] Update operational docs and reconcile obsolete provider references. Keep preflight and acceptance separate.
 - [x] Combined guarded verification, mock transport and sign-in, unit, static checks, isolated build and whitespace checks. Expect all selected checks to pass and all fixture evidence restored.
-- [ ] Independent final review of the complete finding. Preserve uncommitted work and evidence.
+- [x] Independent final review of the complete finding. Preserve uncommitted work and evidence.
 
 ### Local commands
 
@@ -55,6 +55,6 @@ npm run lint
 git diff --check
 ```
 
-**Checks on 1 January.** The commands above cover 4 transport and configuration cases, 19 mail database checks, 64 unit tests and 23 isolated production-mode browser cases. Two temporary English portal and My Okim scans brought the browser total to 25. Additional offline synthetic render checks covered the correction history and Tioman document list in both languages at 390 and 1280 px. The correction dialog was not submitted in that check.
+**Checks on 1 January.** The commands above cover 4 transport and configuration cases, 23 mail database checks, 64 unit tests and 23 isolated production-mode browser cases. Two temporary English portal and My Okim scans brought the browser total to 25. Additional offline synthetic render checks covered correction history, closed claims and the Tioman document list in both languages at 390 and 1280 px. The correction dialog was not submitted in that check.
 
-A local simulation first reproduced instructor lockout and an unsafe duplicate after 25 hours. Later tests failed on stale revisions, a paused claim sent during an address change, an incorrect throttle notice and early fixture cleanup. The focused checks passed after repair. Temporary local evidence is in `/private/tmp/okim-p19.iewjcE` in the final-db, final-mocks, final-ui, unit, render2, static and build logs and final-ui fixture files. The mocked sign-in rejection deliberately prints a generic delivery error. The isolated build warned about old Browserslist data. The [repair record](../../reports/2026-12-30-launch-readiness.md#1-january--finding-19-follow-up) identifies the rollback-only schema test, excluded suites and live acceptance gates.
+A local simulation first reproduced instructor lockout and an unsafe duplicate after 25 hours. Later tests failed on stale revisions, a paused claim sent during an address change, an incorrect throttle notice and early fixture cleanup. The focused checks passed after repair. Temporary local evidence is in `/private/tmp/okim-p19.iewjcE` in the fixed-db, final-mocks, fixed-ui, unit, closed, fixed-static and fixed-build logs and fixed-ui fixture files. The mocked sign-in rejection deliberately prints a generic delivery error. The isolated build warned about old Browserslist data. The [repair record](../../reports/2026-12-30-launch-readiness.md#1-january--finding-19-follow-up) identifies the rollback-only schema test, excluded suites and live acceptance gates.
