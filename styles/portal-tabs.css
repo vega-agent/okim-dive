@@ -13,6 +13,16 @@
 .portal-tab-icon { width: 20px; height: 20px; flex: 0 0 auto; }
 .portal-tab[aria-selected="true"] .portal-tab-icon { filter: brightness(0) invert(1); }
 
+.portal-form.instructor-access, .instructor-access .access-feedback { display: grid; gap: .625rem; }
+.instructor-access > * { min-width: 0; overflow-wrap: anywhere; }
+.instructor-access :is(textarea, button, .access-feedback) { scroll-margin-top: 16rem; }
+.instructor-access h4 { margin: 0 0 .4rem; font: inherit; color: var(--ocean-deep); }
+.instructor-access ul { margin: 0; padding-left: 1.25rem; }
+.instructor-access p, .instructor-access li { margin: 0; font-size: .9rem; line-height: 1.55; }
+.instructor-access [role="status"] { color: #1d6e64; }
+.instructor-access [role="alert"] { color: #b72734; }
+.instructor-access textarea[aria-invalid="true"] { box-shadow: inset 0 0 0 2px var(--coral); }
+
 /* Compact booking rows (Bookings tab) — white sub-card, header band per §13.
    Condensed 2026-11-22 (owner: more listings visible); Withdraw right-aligned. */
 .portal-booking-compact { border: 1px solid var(--whisper-border); border-radius: 10px; background: #fff; padding: .6rem .9rem; display: grid; gap: .3rem; }
@@ -134,7 +144,7 @@ html[lang="zh-CN"] main.portal .portal-fold-head h2 { font-family: var(--font-ch
   border-right: 2px solid var(--ocean-mid); border-bottom: 2px solid var(--ocean-mid);
   transform: rotate(45deg); transition: transform .18s ease;
 }
-.portal-fold[open] > summary .portal-fold-chevron, .portal-trip-manifest[open] > summary .portal-fold-chevron { transform: rotate(225deg); }
+.portal-fold[open] > summary .portal-fold-chevron, :is(.portal-trip-manifest, .portal-waitlist)[open] > summary .portal-fold-chevron { transform: rotate(225deg); }
 main.portal .portal-fold-body { padding: .9rem 1.1rem 1.1rem; border-top: 1px solid var(--whisper-border); }
 .portal-fold-help { display: flex; justify-content: flex-end; margin: -.2rem 0 .4rem; }
 
@@ -151,14 +161,21 @@ main.portal .portal-fold-body { padding: .9rem 1.1rem 1.1rem; border-top: 1px so
 .portal-trip-facts { margin: 0; font-size: .875rem; font-weight: 400; color: var(--driftwood, #6c757d); overflow-wrap: anywhere; }
 .portal-trip-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .2rem; }
 .portal-trip-actions form { display: inline-flex; }
-.portal-trip-manifest { margin-top: .3rem; }
-.portal-trip-manifest > summary {
+:is(.portal-trip-manifest, .portal-waitlist) { margin-top: .3rem; }
+:is(.portal-trip-manifest, .portal-waitlist) > summary {
   display: flex; align-items: center; gap: .5rem; min-height: 44px; padding: .3rem .2rem;
   cursor: pointer; list-style: none; font-size: .9rem; font-weight: 700; color: var(--ocean-mid);
 }
-.portal-trip-manifest > summary::-webkit-details-marker { display: none; }
-.portal-trip-manifest > summary:hover { color: var(--ocean-deep); }
-.portal-trip-manifest > summary .portal-fold-chevron { margin-left: auto; }
+:is(.portal-trip-manifest, .portal-waitlist) > summary::-webkit-details-marker { display: none; }
+:is(.portal-trip-manifest, .portal-waitlist) > summary:hover { color: var(--ocean-deep); }
+:is(.portal-trip-manifest, .portal-waitlist) > summary .portal-fold-chevron { margin-left: auto; }
+.portal-waitlist { min-width: 0; overflow-wrap: anywhere; }
+.portal-waitlist, .portal-waitlist article { scroll-margin-top: 7rem; }
+.portal-waitlist .portal-dialog { overflow-wrap: anywhere; }
+.portal-waitlist .portal-booking-meta, .portal-waitlist > summary, #waitlists .portal-booking-meta { color: var(--ocean-deep); }
+.portal-waitlist .waitlist-deadline, .portal-waitlist > p, .portal-waitlist [role=status] { margin: 0 0 .45rem; font-size: .95rem; color: var(--ocean-deep); }
+.portal-waitlist input { display: block; width: 100%; min-height: 44px; }
+.waitlist-history > summary { min-height: 44px; padding: .65rem 0; cursor: pointer; }
 .portal-trip-rows { display: grid; gap: .45rem; padding-top: .5rem; }
 .portal-past-trips { margin-top: 1rem; }
 
@@ -327,3 +344,35 @@ main.portal label.portal-complete { display: inline-flex; align-items: center; g
 @media (max-width: 359px) {
   .award-fields { grid-template-columns: 1fr; }
 }
+
+/* Keep the reviewed figures and withdrawal notice in the dialog's tab order. */
+.payment-correction, .correction-history { overflow-wrap: anywhere; }
+.payment-correction .portal-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.payment-correction .portal-form > *, .payment-correction select { min-width: 0; max-width: 100%; }
+.payment-correction .text-link, .correction-history .text-link { display: flex; align-items: center; min-height: 44px; }
+.correction-review:not(:empty), .correction-history li { display: grid; gap: .65rem; padding: .8rem; background: rgba(168, 218, 220, .14); border-radius: 10px; }
+.correction-review:not(:empty) { margin-top: .8rem; }
+.correction-review section { padding-top: .6rem; border-top: 1px solid var(--whisper-border); }
+.correction-review h3 { font-size: 1.15rem; margin: 0; }
+.correction-review p, .correction-history p { margin: 0; line-height: 1.5; }
+@media (max-width: 640px) {
+  .payment-correction .portal-form { grid-template-columns: minmax(0, 1fr); }
+}
+.payment-correction time { white-space: nowrap; }
+main.portal .payment-correction label.portal-complete { display: flex; flex-flow: row nowrap; align-items: center; }
+main.portal .payment-correction .portal-complete input[type="checkbox"] { flex: 0 0 20px; width: 20px; height: 20px; min-height: 20px; }
+
+.member-link, .member-link form, .member-link dl {
+  display: grid;
+  gap: .8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ocean-deep);
+  line-height: 1.5;
+}
+.member-link dl { padding: .8rem; background: rgba(168, 218, 220, .14); border-radius: 10px; }
+.member-link p, .member-link dl, .member-link dd { margin: 0; }
+.member-link dt { font-size: .875rem; font-weight: 700; }
+main.portal .member-link label.portal-complete { flex-flow: row nowrap; font-size: .94rem; font-weight: 400; }
+main.portal .member-link input[type="checkbox"] { width: 20px; height: 20px; }
+.member-link input:focus-visible, .member-link [role="alert"]:focus-visible { outline: 2px solid var(--deep-water); outline-offset: 2px; }

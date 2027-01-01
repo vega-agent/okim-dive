@@ -71,13 +71,14 @@ const L = {
   book: ['Book this trip', '预订此行程'],
   ask: ['Ask about this trip', '咨询此行程'],
   interestTitle: ['Register interest', '登记意向'],
-  interestIntro: ['This trip is full. Leave your details and Iris will contact you if a slot opens or she adds seats.', '此行程已满。留下你的联系方式，如有空位或增加名额，Iris 会联系你。'],
+  interestIntro: ['This trip is full. We offer places in waitlist order. You have up to 72 hours to book from the moment a place opens for you. Check the deadline in your instructor’s private link.',
+    '此行程已满。我们会按候补顺序安排空位。轮到你后，最多有 72 小时完成预订。请打开教练发来的专属链接，查看截止时间。'],
   interestName: ['Your name', '你的姓名'],
   interestEmail: ['Email', '电子邮箱'],
   interestWhatsapp: ['WhatsApp (optional)', 'WhatsApp（选填）'],
   interestConsent: ['I agree to be contacted about this trip (PDPA).', '我同意就此行程与我联系（PDPA）。'],
   interestSubmit: ['Register interest', '登记意向'],
-  interestRegistered: ['Interest registered — Iris will be in touch if a slot opens.', '意向已登记——如有空位，Iris 会与你联系。'],
+  interestRegistered: ['Interest registered. Your instructor will contact you if it’s your turn.', '意向已登记。轮到你时，教练会联系你。'],
   interestError: ['Interest could not be registered. Check the current availability and your contact details.', '未能登记意向。请查看当前名额并核对联系方式。'],
   back: ['← All trips', '← 全部行程'],
   sampleBadge: ['Sample trip', '示例行程'],
@@ -108,7 +109,7 @@ export default function TripDetail({ trip }: { trip: TripDetailData }) {
         <div className="hero-bg"></div>
         <div className="hero-content">
           <span className="trip-badge">{badge}</span>
-          <h1 className="hero-title">{pick(locale, trip.titleEn, trip.titleZh)}</h1>
+          <h1 className="hero-title" data-trip-title>{pick(locale, trip.titleEn, trip.titleZh)}</h1>
           <p className="hero-subtitle">{pick(locale, trip.locationEn, trip.locationZh)}</p>
         </div>
       </section>

@@ -39,7 +39,7 @@ export default function BookingLifecycleForm({
 }: Props) {
   const [key] = useState(() => crypto.randomUUID())
   const [summary, setSummary] = useState(initial)
-  const [kind, setKind] = useState<CancellationKind>('diver_withdrawal')
+  const [kind, setKind] = useState<CancellationKind | ''>('')
   const [decision, setDecision] = useState('')
   const [sourceId, setSourceId] = useState('')
   const selectedSource = sources?.find(p => p.id === sourceId)
@@ -47,7 +47,7 @@ export default function BookingLifecycleForm({
   const [saving, setSaving] = useState(false)
   const t = (en: string, zh: string) => (locale === 'zh' ? zh : en)
   const money = (amount: number) => summary.currency + ' ' + (amount / 100).toFixed(2)
-  const preview = mode === 'cancel' ? cancellationRefundSnapshot(summary, kind) : null
+  const preview = mode === 'cancel' && kind ? cancellationRefundSnapshot(summary, kind) : null
   const errors = {
     invalid: t('Review the date and details.', '请核对日期和资料。'),
     closed: t('This booking no longer allows this change.', '此预订当前无法进行此操作。'),
@@ -99,18 +99,22 @@ export default function BookingLifecycleForm({
         <>
           <label>
             {t('Cancellation category', '取消类别')}
-            <select name="cancellationKind" value={kind} onChange={(e) => setKind(e.target.value as CancellationKind)}>
+            <select required name="cancellationKind" value={kind} onChange={(e) => setKind(e.target.value as CancellationKind)}>
+              <option value="" disabled>{t('Choose a category', '请选择取消类别')}</option>
               <option value="diver_withdrawal">{t('Diver withdrawal', '潜水员退出')}</option>
               <option value="nonpayment">{t('Nonpayment', '未付款')}</option>
               <option value="no_show">{t('No-show', '未出席')}</option>
               <option value="operator_cancelled">{t('Operator cancellation', '主办方取消')}</option>
             </select>
           </label>
-          <p className="portal-hint span-2">
+          {preview && <p className="portal-hint span-2">
             {t('Net paid', '净付款')} {money(summary.netReceivedMinor)} · {t('Deposits retained', '保留订金')}{' '}
-            {money(summary.netReceivedMinor - preview!.refundEntitlementMinor)} · {t('Refund due', '应退款')}{' '}
-            {money(preview!.refundEntitlementMinor)}
-          </p>
+            {money(summary.netReceivedMinor - preview.refundEntitlementMinor)} · {t('Refund due', '应退款')}{' '}
+            {money(preview.refundEntitlementMinor)}
+            {summary.discountMinor > 0 && (kind === 'operator_cancelled'
+              ? t(' · Redeemed points will be restored.', ' · 已用积分将退回。')
+              : t(' · Redeemed points will not be restored.', ' · 已用积分不退回。'))}
+          </p>}
         </>
       )}
       {mode === 'postponement' && change && (
@@ -191,7 +195,7 @@ export default function BookingLifecycleForm({
         <button type="button" className="btn btn-secondary" onClick={close} disabled={saving}>
           {t('Back', '返回')}
         </button>
-        <button className={mode === 'cancel' ? 'btn btn-danger-solid' : 'btn btn-primary'} disabled={saving}>
+        <button className={mode === 'cancel' ? 'btn btn-danger-solid' : 'btn btn-primary'} disabled={saving || (mode === 'cancel' && !kind)}>
           {saving
             ? t('Saving…', '保存中…')
             : mode === 'cancel'

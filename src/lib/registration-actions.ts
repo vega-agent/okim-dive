@@ -8,6 +8,7 @@ import { redirect } from 'next/navigation'
 import { deliverRegistrationMail } from './registration-mail'
 import { invitationId, invitationPath } from './registration-invitations'
 import { digest, prepareVerification, redeemVerification } from './registration-verification'
+import { publicTripFilter } from './public-trip-filter'
 
 const text = (form: FormData, key: string) => String(form.get(key) ?? '').trim()
 const origin = () => new URL(process.env.AUTH_URL!).origin
@@ -24,7 +25,7 @@ async function destination(slug: string) {
   const [trip] = await transactionDb
     .select({ slug: trips.slug })
     .from(trips)
-    .where(and(eq(trips.slug, slug), eq(trips.published, true)))
+    .where(and(eq(trips.slug, slug), publicTripFilter()))
     .limit(1)
   return trip ? '/book/' + trip.slug : '/myokim'
 }

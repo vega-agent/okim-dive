@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('Iris can publish and clear a WhatsApp contact number', async ({ page, browser }) => {
   const { openTiomanBrowserDb, openTiomanSession } = await import('../support/tioman-browser.mjs')
   const pool = await openTiomanBrowserDb()
-  const iris = await openTiomanSession(page)
+  const iris = await openTiomanSession(page, 'instructor', true)
   const visitor = await browser.newPage({ baseURL: process.env.TIOMAN_BASE_URL })
   const key = 'public_whatsapp'
   const number = '+12025550143'

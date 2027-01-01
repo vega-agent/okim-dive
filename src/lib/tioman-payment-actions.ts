@@ -1,6 +1,6 @@
 'use server'
 
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { transactionDb } from '@/db'
@@ -9,10 +9,10 @@ import {
   tiomanParties,
   tiomanParticipants,
   tiomanTransfers,
-  tiomanAllocations,
   tiomanReceipts,
   tiomanVisits,
 } from '@/db/schema'
+import { checkCredit, InvalidEvidence, lockEvidence, parseEvidence, retiredCash, saveEvidence, type EvidenceConflict } from './payment-evidence'
 import { requireInstructor } from './portal-actions'
 import { checkTiomanReceiptAvailability } from './tioman-bookings'
 import { checkInstructorDates, lockInstructorCalendar, type CalendarConflict } from './instructor-availability'
@@ -21,15 +21,16 @@ import { commitTiomanOutcome } from './tioman-completion'
 import { commitTiomanCancellation } from './tioman-cancellation-action'
 import { applyTiomanRosterPrice } from './tioman-roster-price'
 import { requireLinkedRosterOwner } from './tioman-roster-owner'
-import { documentNumber, verifiedDocumentOwner } from './tioman-documents'
-import { paymentFacts } from './tioman-document-format'
-import { queueTiomanDocument, deliverTiomanDocument } from './tioman-document-mail'
+import { verifiedDocumentOwner } from './tioman-documents'
+import { appendTiomanCredit } from './tioman-corrections'
+import { deliverTiomanDocument } from './tioman-document-mail'
 import { postTiomanRefund } from './tioman-refunds'
 import { InvalidTiomanCash, parseTiomanCash, tiomanAccountColumns } from './tioman-finance'
 
-type Saved = { status: 'saved'; transactionId: string; receiptId: string; version: number }
+type Saved = { status: 'saved'; transactionId: string; receiptId: string; version: number; mailUnconfirmed?: boolean }
 export type TiomanPaymentResult =
   | Saved
+  | EvidenceConflict
   | { status: 'invalid'; field: string }
   | { status: 'stale' | 'reconfirm' }
   | { status: 'conflict'; conflicts: CalendarConflict[] }
@@ -87,6 +88,9 @@ function paymentIntent(form: FormData) {
     payerPhone,
     reference,
     bankDate,
+    evidence: parseEvidence(form),
+    distinctFrom: field('distinctFrom', 200, true) || null,
+    documentLocale: form.get('documentLocale') === 'zh' ? 'zh' : 'en',
     shopReconfirmed: form.get('shopReconfirmed') === 'on',
     ...cash,
   }
@@ -102,7 +106,8 @@ export async function recordTiomanPayment(form: FormData): Promise<TiomanPayment
     const fingerprint = createHash('sha256')
       .update(JSON.stringify([actorId, intent]))
       .digest('hex')
-    const result = await transactionDb.transaction(async (tx) => {
+    const result: Saved = await transactionDb.transaction(async (tx) => {
+      await lockEvidence(tx)
       await lockInstructorCalendar(tx)
       const [prior] = await tx
         .select({
@@ -116,6 +121,7 @@ export async function recordTiomanPayment(form: FormData): Promise<TiomanPayment
         .where(eq(tiomanTransfers.mutationKey, mutationKey))
       if (prior) {
         if (prior.fingerprint !== fingerprint) invalid('mutationKey')
+        if (await retiredCash(tx,'tioman',prior.transactionId)) throw new PaymentRejected({status:'already_recorded'})
         return {
           status: 'saved' as const,
           transactionId: prior.transactionId,
@@ -130,6 +136,10 @@ export async function recordTiomanPayment(form: FormData): Promise<TiomanPayment
         .for('update')
       if (!activity) invalid('activityId')
       if (activity.version !== intent.expectedVersion) throw new PaymentRejected({ status: 'stale' })
+      const conflict = await checkCredit(tx,actorId,intent.evidence,{
+        currency:'MYR', amountMinor:totalMinor, day:bankDate, reference, distinctFrom:intent.distinctFrom,
+      })
+      if (conflict) throw new PaymentRejected(conflict)
       const ids = allocations.map((row) => row.participantId)
       const parties = await tx
         .select()
@@ -236,71 +246,26 @@ export async function recordTiomanPayment(form: FormData): Promise<TiomanPayment
         .map((line) => line.participantId)
       if (settled.length)
         await tx.update(tiomanParticipants).set({ settledOnce: true }).where(inArray(tiomanParticipants.id, settled))
-      const transactionId = randomUUID()
-      const receiptId = 'tioman-' + randomUUID()
-      const version = activity.version + 1
-      // For phone-only payers or ambiguous addresses, Iris provides the receipt.
       const payerUserId = await verifiedDocumentOwner(tx, payerEmail)
-      await tx.insert(tiomanTransfers).values({
-        id: transactionId,
-        activityId,
-        mutationKey,
-        fingerprint,
-        actorId,
-        payerName,
-        payerEmail,
-        payerPhone,
-        payerUserId,
-        bankDate,
-        reference,
-        totalMinor,
-        version,
+      const { transactionId, receiptId, version } = await appendTiomanCredit(tx, activity, {
+        actorId, mutationKey, fingerprint, payerName, payerEmail, payerPhone, payerUserId,
+        bankDate, reference, totalMinor, lines,
+        shopReconfirmed: intent.shopReconfirmed, documentLocale: intent.documentLocale,
       })
-      await tx
-        .insert(tiomanAllocations)
-        .values(allocations.map((row) => ({ ...row, id: randomUUID(), transferId: transactionId, activityId })))
       if (qualifies.length && activity.courseTiersMinor) {
         await applyTiomanRosterPrice(tx, activity, { kind: 'join' }, actorId)
       }
-      await tx.insert(tiomanReceipts).values({
-        id: receiptId,
-        transferId: transactionId,
-        snapshot: {
-          receiptId,
-          transactionId,
-          currency: 'MYR',
-          rateToMyr: '1',
-          totalMinor,
-          bankDate,
-          reference,
-          payerName,
-          payerEmail,
-          payerPhone,
-          activityId,
-          kind: activity.kind,
-          shop: activity.shop,
-          startDay: activity.startDay,
-          endDay: activity.endDay,
-          quoteVersion: activity.version,
-          shopReconfirmed: intent.shopReconfirmed,
-          lines,
-        },
-      })
-      if (!payerUserId) {
-        await queueTiomanDocument(tx, {
-          id: receiptId, activityId, kind: 'payment', number: documentNumber('payment', receiptId),
-          contact: payerEmail ?? payerPhone, locale: form.get('documentLocale'),
-          facts: paymentFacts({ payerName, bankDate, reference, totalMinor, lines }),
-        })
-      }
+      await saveEvidence(tx,actorId,'tioman',transactionId,intent.evidence,intent.distinctFrom)
       await tx.update(tiomanActivities).set({ version }).where(eq(tiomanActivities.id, activityId))
       return { status: 'saved' as const, transactionId, receiptId, version }
     })
-    await deliverTiomanDocument(result.receiptId)
+    try { if (await deliverTiomanDocument(result.receiptId) === 'unconfirmed') result.mailUnconfirmed = true }
+    catch { result.mailUnconfirmed = true }
     revalidatePath('/portal')
     revalidatePath('/myokim')
     return result
   } catch (e) {
+    if (e instanceof InvalidEvidence) return { status: 'invalid', field:'evidence' }
     if (e instanceof InvalidTiomanCash) return { status: 'invalid', field: e.field }
     if (e instanceof PaymentRejected) return e.result
     throw e
@@ -335,6 +300,6 @@ export async function recordTiomanOutcome(form:FormData) {
 
 export async function retryTiomanDocument(form: FormData) {
   await requireInstructor()
-  await deliverTiomanDocument(String(form.get('documentId')), true)
+  await deliverTiomanDocument(String(form.get('documentId')), String(form.get('mailRevision') ?? ''))
   revalidatePath('/portal')
 }

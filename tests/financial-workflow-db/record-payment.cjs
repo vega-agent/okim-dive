@@ -14,6 +14,7 @@ const database = 'okim_payment_action_rehearsal'
 const prefix = 'record-payment-' + randomUUID()
 const actor = prefix + '-instructor'
 const pattern = prefix + '%'
+const confirmedAgainst = new Map()
 const currentBankDate = '2026-01-05'
 
 class LocalTestClient extends Client {
@@ -58,12 +59,11 @@ inject('../../src/lib/emails.ts', new Proxy({}, {
     }
   },
 }))
-inject('resend', {
-  Resend: class {
-    constructor() {
-      fakeSends++
-      throw Error('Real email transport is disabled in this test')
-    }
+inject('../../src/lib/brevo-mail.ts', {
+  brevoSender: () => null,
+  async sendBrevoMail() {
+    fakeSends++
+    throw Error('Real email transport is disabled in this test')
   },
 })
 
@@ -80,6 +80,8 @@ before(async () => {
   `)
   assert.deepEqual(identity, { database, role: 'okim_payment_test', port: 55433, host: '127.0.0.1', migrated: true })
   targetVerified = true
+  process.env.OKIM_REGISTRATION_OWNER_USER_ID = actor
+  await db.insert(schema.users).values({ id:actor, email:actor+'@example.com', emailVerified:new Date() })
 })
 
 after(async () => {
@@ -95,6 +97,7 @@ after(async () => {
       await tx.execute(sql`DELETE FROM bookings WHERE id LIKE ${pattern}`)
       await tx.execute(sql`DELETE FROM trips WHERE id LIKE ${pattern}`)
       await tx.execute(sql`DELETE FROM customers WHERE id LIKE ${pattern}`)
+      await tx.execute(sql`DELETE FROM users WHERE id = ${actor}`)
     })
     const { rows: [{ remaining }] } = await db.execute(sql`
       SELECT count(*)::int AS remaining FROM (
@@ -107,11 +110,12 @@ after(async () => {
         UNION ALL SELECT 1 FROM bookings WHERE id LIKE ${pattern}
         UNION ALL SELECT 1 FROM trips WHERE id LIKE ${pattern}
         UNION ALL SELECT 1 FROM customers WHERE id LIKE ${pattern}
+        UNION ALL SELECT 1 FROM users WHERE id = ${actor}
       ) AS fixtures
     `)
     assert.equal(remaining, 0)
     assert.equal(fakeSends, 0, 'Receipt recording must never attempt lifecycle email')
-    console.log(`Verification: ${authCalls} synthetic instructor invocations, zero attempted email sends, zero remaining fixtures across nine tables.`)
+    console.log(`Verification: ${authCalls} synthetic instructor invocations, zero attempted email sends, zero remaining fixtures across ten tables.`)
   } finally {
     await pool.end()
   }
@@ -152,10 +156,18 @@ function formData(values) {
 }
 
 function receive(bookingId, amount, expectedRevision, { operationKey = randomUUID(), paidOn = currentBankDate } = {}) {
-  return recordBookingPayment(formData({
+  const form = formData({
+    receivingAccount:'Main', bankId:operationKey,
     bookingId, amount, expectedRevision: String(expectedRevision), operationKey, paidOn,
     currency: 'USD', reference: 'client-provided-reference', actor: 'client-provided-actor',
-  }))
+  })
+  if (confirmedAgainst.has(operationKey)) form.set('distinctFrom',confirmedAgainst.get(operationKey))
+  return recordBookingPayment(form).then(result => {
+    if (result.status !== 'possible_duplicate') return result
+    confirmedAgainst.set(operationKey,result.paymentId)
+    form.set('distinctFrom',result.paymentId)
+    return recordBookingPayment(form)
+  })
 }
 
 function saved(result, revision, remainingMinor) {

@@ -3,6 +3,14 @@ import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const { buildTripStages, deriveDisplay, publishBlockers } = require('../src/lib/trip-display.ts')
 
+async function withTripRevision(db, form) {
+  const { trips } = require('../src/db/schema.ts')
+  const { eq } = require('drizzle-orm')
+  const [trip] = await db.select({ updatedAt: trips.updatedAt }).from(trips).where(eq(trips.id, form.get('tripId')))
+  form.set('expectedUpdatedAt', trip.updatedAt.toISOString())
+  return form
+}
+
 const trip = {
   priceAmount: '3000.00', currency: 'MYR', departureTimezone: 'Asia/Kuala_Lumpur',
   balanceDueDate: '2027-03-01', capacity: 1, travelStart: '2027-03-10', travelEnd: '2027-03-15',
@@ -47,7 +55,7 @@ test.describe('booking', () => {
     const { db, pool } = createLocalPaymentDb()
     const id = 'task3-' + randomUUID()
     const ids = [id + '-a', id + '-b']
-    const policies = [id + '-refund', id + '-terms']
+    const policies = [id + '-refund', id + '-terms', id + '-privacy']
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
@@ -55,16 +63,17 @@ test.describe('booking', () => {
         await client.query('insert into users (id,email) values ($1,$2)', [user, user + '@example.com'])
         await client.query('insert into customers (id,user_id,name,email) values ($1,$1,$1,$2)', [user, user + '@example.com'])
       }
-      for (const [index, kind] of ['refund', 'terms'].entries()) {
+      for (const [index, kind] of ['refund', 'terms', 'privacy'].entries()) {
         await client.query("insert into policy_versions (id,kind,version,body_en,body_zh) values ($1,$2,1,'Test','Test')", [policies[index], kind])
       }
-      await client.query("insert into trips (id,slug,status,published,title_en,title_zh,currency,price_amount,deposit_value,capacity,travel_start,balance_due_date) values ($1,$1,'open',true,'Test','Test','MYR',3000,500,1,'2099-03-10','2027-03-01')", [id])
+      await client.query("insert into trips (id,slug,status,published,title_en,title_zh,currency,price_amount,deposit_value,capacity,travel_start,travel_end,balance_due_date) values ($1,$1,'open',true,$2,$3,'MYR',3000,500,1,'2099-03-10','2099-03-15','2027-03-01')", [id, trip.titleEn, trip.titleZh])
       await client.query("insert into trip_deposits (id,trip_id,sort,amount,due_days,due_date) values ($2,$1,0,500,0,'2027-01-01'),($3,$1,1,700,0,'2027-02-01')", [id, id + '-1', id + '-2'])
       await client.query('COMMIT')
-      const acceptedOffer = offerFingerprint({ ...trip, id, travelStart: new Date('2099-03-10T00:00:00Z'), travelEnd: null }, buildTripStages(trip, deposits))
+      const acceptedOffer = offerFingerprint({ ...trip, id, travelStart: new Date('2099-03-10T00:00:00Z'), travelEnd: new Date('2099-03-15T00:00:00Z') }, buildTripStages(trip, deposits))
       const requests = ids.map(customerId => ({
         customerId, userId: customerId, slug: id, operationKey: randomUUID(), acceptedOffer, name: 'Diver',
-        refundVersionId: policies[0], termsVersionId: policies[1], declarations: { certLevel: 'Open Water', medical: true }, equipment: {},
+        refundVersionId: policies[0], termsVersionId: policies[1], privacyVersionId: policies[2], privacyAccepted: true,
+        declarations: { certLevel: 'Open Water', medical: true, locale: 'en', dob: '2000-02-29', emergencyPhone: '12345678' }, equipment: {},
       }))
       // An intentional invoice-stage DB failure proves the preceding booking/stage inserts roll back.
       await client.query("create function pg_temp.reject_fixture_invoice() returns trigger language plpgsql as $$ begin raise exception 'fixture invoice rejection'; end $$")
@@ -76,14 +85,14 @@ test.describe('booking', () => {
         await client.query('drop trigger task3_reject_invoice on invoices')
       }
       expect((await reserveTripBooking(db, { ...requests[0], acceptedOffer: 'old' })).status).toBe('offer_changed')
-      expect((await reserveTripBooking(db, { ...requests[0], termsVersionId: 'old' })).status).toBe('invalid')
+      expect((await reserveTripBooking(db, { ...requests[0], termsVersionId: 'old' })).status).toBe('policy_changed')
       await client.query("update trips set travel_start='2099-03-11' where id=$1", [id])
       expect((await reserveTripBooking(db, requests[0])).status).toBe('offer_changed')
       await client.query("update trips set travel_start='2099-03-10' where id=$1", [id])
       await client.query('update trips set req_insurance=true where id=$1', [id])
       expect((await reserveTripBooking(db, requests[0])).status).toBe('offer_changed')
       await client.query('update trips set req_insurance=false where id=$1', [id])
-      expect((await reserveTripBooking(db, { ...requests[0], declarations: {} })).status).toBe('invalid')
+      expect((await reserveTripBooking(db, { ...requests[0], declarations: { ...requests[0].declarations, medical: false } })).status).toBe('invalid')
       const outcomes = await Promise.all(requests.map(r => reserveTripBooking(db, r)))
       expect(outcomes.map(r => r.status).sort()).toEqual(['created', 'trip_full'])
       const winner = outcomes.findIndex(r => r.status === 'created')
@@ -144,13 +153,15 @@ test('schedule editor saves an incomplete draft, rejects a third deposit, and co
     require.cache[file] = stub
   }
   const actionFile = require.resolve('../src/lib/trip-actions.ts')
-  // Trip cancellation imports the ledger reader; scope that module to this test's pool too.
-  for(const file of [actionFile,require.resolve('../src/lib/booking-lifecycle.ts'),require.resolve('../src/lib/payment-queries.ts'),require.resolve('../src/lib/overseas-guest-mail.ts')]){
+  // Scope the ledger reader and owner lookup to this test's pool and session.
+  for(const file of [actionFile,require.resolve('../src/lib/booking-lifecycle.ts'),require.resolve('../src/lib/payment-queries.ts'),
+    require.resolve('../src/lib/registration-owner.ts'),require.resolve('../src/lib/overseas-guest-mail.ts')]){
     cache.set(file,require.cache[file])
     delete require.cache[file]
   }
   try {
     replace('../src/db/index.ts', { db, transactionDb: db })
+    replace('../src/auth.ts', { auth: async () => ({ user: { id: run, role: 'instructor' } }) })
     replace('../src/lib/portal-actions.ts', { requireInstructor: async () => run })
     replace('next/cache', { revalidatePath() {} })
     replace('next/navigation', { redirect(path) { redirected = path } })
@@ -165,22 +176,22 @@ test('schedule editor saves an incomplete draft, rejects a third deposit, and co
     form.set('travelEnd', '2099-03-12')
     form.append('depositAmount', '500')
     form.append('depositDueDate', '')
-    await actions.updateTripSettings(form)
+    await actions.updateTripSettings(await withTripRevision(db, form))
     const read = async tripId => (await client.query('select amount::text, due_date::text from trip_deposits where trip_id=$1 order by sort', [tripId])).rows
     expect(await read(id)).toEqual([{ amount: '500.00', due_date: null }])
     form.set('state', 'open')
-    await expect(actions.setLaunchState(form)).rejects.toThrow()
+    expect(await actions.setLaunchState(await withTripRevision(db, form))).toMatchObject({ status: 'blocked' })
     form.set('depositDueDate', '2027-01-01')
     form.append('depositAmount', '700')
     form.append('depositDueDate', '2027-02-01')
     form.set('balanceDueDate', '2027-03-01')
     form.append('depositAmount', '1')
     form.append('depositDueDate', '2027-02-15')
-    await expect(actions.updateTripSettings(form)).rejects.toThrow()
+    await expect(actions.updateTripSettings(await withTripRevision(db, form))).rejects.toThrow()
     form.delete('depositAmount')
     form.delete('depositDueDate')
     for (const row of deposits) { form.append('depositAmount', row.amount); form.append('depositDueDate', row.dueDate) }
-    await actions.updateTripSettings(form)
+    await actions.updateTripSettings(await withTripRevision(db, form))
     await actions.duplicateTrip(form)
     const copyId = redirected.split('/').pop()
     expect(await read(copyId)).toEqual([{ amount: '500.00', due_date: '2027-01-01' }, { amount: '700.00', due_date: '2027-02-01' }])
@@ -191,7 +202,7 @@ test('schedule editor saves an incomplete draft, rejects a third deposit, and co
     expect((await client.query('select count(*)::int n from trips where id=$1', [copyId])).rows[0].n).toBe(0)
     form.set('tripId', id)
     await client.query("update trips set title_zh='测试',location_en='Test',location_zh='地点',summary_en='Test',summary_zh='测试',highlights_en='[\"Test\"]',highlights_zh='[\"测试\"]',itinerary_en='[\"Test\"]',itinerary_zh='[\"测试\"]',included_en='[\"Test\"]',included_zh='[\"测试\"]' where id=$1", [id])
-    await actions.setLaunchState(form)
+    await actions.setLaunchState(await withTripRevision(db, form))
     expect((await client.query('select published from trips where id=$1', [id])).rows[0].published).toBe(true)
   } finally {
     for (const [file, entry] of cache) {
@@ -241,7 +252,7 @@ test('payments allocate partial and combined receipts, replay original results, 
     const { readPaymentBooks, loadPaymentSummaries } = require('../src/lib/payment-queries.ts')
     const call = (amount, revision, key = randomUUID(), paidOn = '2026-01-02', bookingId = id) => {
       const form = new FormData()
-      for (const [field, value] of Object.entries({ amount, expectedRevision: revision, operationKey: key, paidOn, bookingId })) form.set(field, String(value))
+      for (const [field, value] of Object.entries({ amount, expectedRevision: revision, operationKey: key, paidOn, bookingId, receivingAccount:"Main", bankId:key })) form.set(field, String(value))
       return recordBookingPayment(form)
     }
     expect((await call('50', 0)).status).toBe('error')
@@ -331,13 +342,13 @@ test('refunds preserve booked terms through postponement, allocate multiple sour
       await conn.query("insert into booking_stages(id,booking_id,position,kind,amount,due_date) values($1||'-D',$1,1,'deposit',200,'2025-01-01'),($1||'-F',$1,3,'final',800,'2025-03-01')",[bid])
     }
     await conn.query('COMMIT')
-    const payment=(amount,rev,paidOn)=>recordBookingPayment(form({bookingId:bids[0],amount,expectedRevision:rev,operationKey:randomUUID(),paidOn}))
+    const payment=(amount,rev,paidOn)=>recordBookingPayment(form({bookingId:bids[0],receivingAccount:'Main',bankId:randomUUID(),amount,expectedRevision:rev,operationKey:randomUUID(),paidOn}))
     const first=await payment('120',0,'2025-04-10'), second=await payment('150',1,'2025-04-20')
     expect([first.status,second.status]).toEqual(['saved','saved'])
     const changeDates=async(start,end)=>{
       const f=form({tripId:id,travelStart:start,travelEnd:end,priceAmount:1000,balanceDueDate:'2025-03-01'})
       f.append('depositAmount','200');f.append('depositDueDate','2025-01-01')
-      await updateTripSettings(f)
+      await updateTripSettings(await withTripRevision(db, f))
       return (await conn.query("select id,meta from audit_log where entity_id=$1 and action='trip_dates_changed' order by at desc limit 1",[id])).rows[0]
     }
     const snapshot=()=>conn.query('select id,position,amount,due_date from booking_stages where booking_id=any($1) order by id',[bids]).then(r=>r.rows)
@@ -347,7 +358,7 @@ test('refunds preserve booked terms through postponement, allocate multiple sour
     expect(change.meta.bookingIds).toEqual(bids)
     const reply=(bookingId,changeId,decision)=>respondToPostponement(form({bookingId,changeId,decision,reason:'Recorded diver decision'}))
     expect((await reply(bids[0],obsolete.id,'decline')).status).toBe('error')
-    const settled=await recordBookingPayment(form({bookingId:bids[1],amount:'1000',expectedRevision:0,operationKey:randomUUID(),paidOn:'2025-04-10'}))
+    const settled=await recordBookingPayment(form({bookingId:bids[1],receivingAccount:'Main',bankId:randomUUID(),amount:'1000',expectedRevision:0,operationKey:randomUUID(),paidOn:'2025-04-10'}))
     expect(settled.status).toBe('saved')
     const completedForm=form({bookingId:bids[1],participated:'on'})
     await expect(completeBooking(completedForm)).rejects.toThrow(/date decision/)

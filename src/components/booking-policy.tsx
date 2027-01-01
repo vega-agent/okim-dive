@@ -6,6 +6,32 @@ import { PolicyBlocks } from './policy-view'
 
 export type PolicyText = { id: string; version: number; bodyEn: string; bodyZh: string }
 
+export function BookingPrivacy({ privacy, locale }: { privacy: PolicyText; locale: Locale }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const t = (en: string, zh: string) => pick(locale, en, zh)
+  const title = t('Privacy policy', '隐私政策')
+  return <>
+    <button className="privacy-link" type="button" aria-haspopup="dialog" aria-controls="booking-privacy"
+      onClick={() => {
+        if (!dialog.current || !body.current) return
+        dialog.current.showModal()
+        body.current.scrollTop = 0
+        body.current.focus({ preventScroll: true })
+      }}>{title}</button>
+    <dialog id="booking-privacy" ref={dialog} className="booking-policy-dialog" aria-labelledby="privacy-title">
+      <div className="policy-bar">
+        <h2 id="privacy-title">{title}<small>{t('Version', '版本')} {privacy.version}</small></h2>
+        <button type="button" className="policy-close" aria-label={t('Close', '关闭')}
+          onClick={() => dialog.current?.close()}>×</button>
+      </div>
+      <div ref={body} className="policy-body" role="region" tabIndex={0} aria-labelledby="privacy-title">
+        {t(privacy.bodyEn, privacy.bodyZh)}
+      </div>
+    </dialog>
+  </>
+}
+
 export default function BookingPolicy({ refund, terms, locale }: {
   refund: PolicyText
   terms: PolicyText
@@ -23,6 +49,13 @@ export default function BookingPolicy({ refund, terms, locale }: {
   function review(source: HTMLElement) {
     opener.current = source
     setStep('refund')
+  }
+
+  // The native close event can arrive after the diver has opened a new review.
+  function closeReview() {
+    dialog.current?.close()
+    setStep(null)
+    opener.current?.focus({ preventScroll: true })
   }
 
   useLayoutEffect(() => {
@@ -52,7 +85,7 @@ export default function BookingPolicy({ refund, terms, locale }: {
     </button>
     <div className="form-group form-consent policy-consent">
       <label>
-        <input type="checkbox" name="accept_policy" required checked={accepted}
+        <input type="checkbox" name="accept_policy" autoComplete="off" required checked={accepted}
           aria-controls="booking-policy-dialog" aria-describedby={accepted ? undefined : 'policy-hint'}
           onChange={event => {
             if (event.currentTarget.checked) review(event.currentTarget)
@@ -65,9 +98,9 @@ export default function BookingPolicy({ refund, terms, locale }: {
 
     <dialog ref={dialog} id="booking-policy-dialog" className="booking-policy-dialog"
       aria-labelledby="policy-title" lang={locale === 'zh' ? 'zh-CN' : 'en'}
-      onClose={() => {
-        setStep(null)
-        opener.current?.focus({ preventScroll: true })
+      onCancel={event => {
+        event.preventDefault()
+        closeReview()
       }}>
       {step && <>
         <div className="policy-bar">
@@ -75,7 +108,7 @@ export default function BookingPolicy({ refund, terms, locale }: {
             {first ? t('Refund policy', '退款政策') : t('Terms of booking', '预订条款')}
             <small>{first ? 1 : 2} / 2 · {t('Version', '版本')} {policy.version}</small>
           </h2>
-          <button type="button" className="policy-close" aria-label={t('Close', '关闭')} onClick={() => dialog.current?.close()}>
+          <button type="button" className="policy-close" aria-label={t('Close', '关闭')} onClick={closeReview}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <path d="M4 4l12 12M16 4 4 16" />
             </svg>
@@ -93,7 +126,7 @@ export default function BookingPolicy({ refund, terms, locale }: {
             <button type="button" className="policy-back" onClick={() => setStep('refund')}>{t('Back', '返回')}</button>
             <button type="button" className="btn btn-primary policy-accept" onClick={() => {
               setAccepted(true)
-              dialog.current?.close()
+              closeReview()
             }}>{accepted ? t('Done', '完成') : t('I accept both', '我接受这两项条款')}</button>
           </>}
         </div>

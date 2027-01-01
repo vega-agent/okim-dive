@@ -35,13 +35,15 @@ async function classFixture(exercise, options = {}) {
   const client = await pool.connect()
   const activityId = randomUUID()
   const students = ['A', 'B', 'C'].map(() => randomUUID())
+  const previousOwner = process.env.OKIM_REGISTRATION_OWNER_USER_ID
+  process.env.OKIM_REGISTRATION_OWNER_USER_ID = actor
   const rollback = Error('Rollback the synthetic class')
   try {
     const db = drizzle(client, { schema })
     await assert.rejects(
       db.transaction(async (tx) => {
         activeTransaction = tx
-        await tx.insert(schema.users).values({ id: actor, email: actor + '@example.com' })
+        await tx.insert(schema.users).values({ id: actor, email: actor + '@example.com', emailVerified: new Date() })
         const [iris] = await tx.select().from(schema.tiomanInstructors).where(eq(schema.tiomanInstructors.isIris, true))
         await tx.insert(schema.tiomanActivities).values({
           id: activityId,
@@ -83,25 +85,29 @@ async function classFixture(exercise, options = {}) {
         const version = async () =>
           (await tx.select().from(schema.tiomanActivities).where(eq(schema.tiomanActivities.id, activityId)))[0].version
         async function pay(rows, extra = {}) {
-          const result = await recordTiomanPayment(
-            form({
-              activityId,
-              expectedVersion: await version(),
-              mutationKey: randomUUID(),
-              payerName: 'Mei',
-              payerPhone: '555',
-              bankDate: '2025-03-01',
-              reference: randomUUID(),
-              total: (rows.reduce((sum, [, minor]) => sum + minor, 0) / 100).toFixed(2),
-              allocations: JSON.stringify(
-                rows.map(([i, minor]) => ({
-                  participantId: students[i],
-                  amount: (minor / 100).toFixed(2),
-                })),
-              ),
-              ...extra,
-            }),
-          )
+          const payment = form({
+            activityId,
+            expectedVersion: await version(),
+            mutationKey: randomUUID(),
+            payerName: 'Mei',
+            payerPhone: '555',
+            bankDate: '2025-03-01',
+            reference: randomUUID(),
+            receivingAccount: 'Main', bankId: randomUUID(),
+            total: (rows.reduce((sum, [, minor]) => sum + minor, 0) / 100).toFixed(2),
+            allocations: JSON.stringify(
+              rows.map(([i, minor]) => ({
+                participantId: students[i],
+                amount: (minor / 100).toFixed(2),
+              })),
+            ),
+            ...extra,
+          })
+          let result = await recordTiomanPayment(payment)
+          if (result.status === 'possible_duplicate') {
+            payment.set('distinctFrom', result.distinctFrom)
+            result = await recordTiomanPayment(payment)
+          }
           assert.equal(result.status, 'saved', JSON.stringify(result))
           return result
         }
@@ -120,6 +126,8 @@ async function classFixture(exercise, options = {}) {
       (e) => e === rollback,
     )
   } finally {
+    if (previousOwner === undefined) delete process.env.OKIM_REGISTRATION_OWNER_USER_ID
+    else process.env.OKIM_REGISTRATION_OWNER_USER_ID = previousOwner
     activeTransaction = undefined
     client.release()
     await pool.end()

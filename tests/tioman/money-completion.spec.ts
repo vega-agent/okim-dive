@@ -6,7 +6,7 @@ for (const locale of ['en', 'zh']) {
     test('Tioman group transfer ' + locale + ' ' + width, async ({ page, browser }, info) => {
       const { openTiomanBrowserDb, openTiomanSession } = await import('../support/tioman-browser.mjs')
       const pool = await openTiomanBrowserDb()
-      const viewer = await openTiomanSession(page)
+      const viewer = await openTiomanSession(page, 'instructor', true)
       const sponsorPage = await browser.newPage({
         baseURL: process.env.TIOMAN_BASE_URL,
         viewport: { width, height: 844 },
@@ -56,6 +56,8 @@ for (const locale of ['en', 'zh']) {
         const originalBankDay = (await pool.query("select to_char(current_date-3,'YYYY-MM-DD') as day")).rows[0].day
         await dialog.locator('[name=bankDate]').fill(originalBankDay)
         await dialog.locator('[name=reference]').fill('T-1700')
+        await dialog.locator('[name=receivingAccount]').fill('Main')
+        await dialog.locator('[name=bankId]').fill(randomUUID())
         await dialog.locator('[name=total]').fill('1700')
         for (const tag of ['A', 'B']) await dialog.getByLabel('Student ' + tag, { exact: true }).fill('850')
         if (locale === 'en') expect(await dialog.innerText()).not.toMatch(/[\u3400-\u9fff]/)
@@ -91,6 +93,8 @@ for (const locale of ['en', 'zh']) {
           await dialog.locator('[name=payerEmail]').fill(sponsor.email)
           if (value !== '100') await dialog.locator('[name=bankDate]').fill(originalBankDay)
           await dialog.locator('[name=reference]').fill('T-' + tag + '-' + value)
+          await dialog.locator('[name=receivingAccount]').fill('Main')
+          await dialog.locator('[name=bankId]').fill(randomUUID())
           await dialog.locator('[name=total]').fill(value)
           await dialog.getByLabel('Student ' + tag, { exact: true }).fill(value)
         }
@@ -148,7 +152,12 @@ for (const locale of ['en', 'zh']) {
         await expect(diverRow('A')).toContainText(new RegExp(t('Refunded', '已退') + '.*300.00'))
         const payBalance = async (tag: string, value: string) => {
           await deposit(tag, value)
-          await dialog.getByRole('button', { name: t('Save payment', '保存收款') }).click()
+          const save = dialog.getByRole('button', { name: t('Save payment', '保存收款') })
+          await save.click()
+          if (tag === 'C' && value === '700') {
+            await dialog.locator('[name=distinctFrom]').check()
+            await save.click()
+          }
           await expect(dialog).toHaveCount(0)
         }
         await payBalance('B', '550')
@@ -168,8 +177,14 @@ for (const locale of ['en', 'zh']) {
           await openOutcome(tag, tag === 'C' ? 'needs_return' : 'complete')
           if (tag === 'A') {
             await expect(outcome.locator('[name=participantEmail]')).toHaveValue('')
+            await expect(outcome.locator('[name=confirmedParticipantEmail]')).toHaveCount(0)
+            await outcome.locator('[name=participantEmail]').fill('student-a@example.com')
+            await outcome.locator('[name=confirmedParticipantEmail]').check()
+            await outcome.locator('[name=participantEmail]').fill('changed@example.com')
+            await expect(outcome.locator('[name=confirmedParticipantEmail]')).not.toBeChecked()
             await outcome.locator('[name=participantEmail]').fill('student-a@example.com')
           }
+          if (tag !== 'C') await outcome.locator('[name=confirmedParticipantEmail]').check()
           await outcome.locator('[name=attendanceConfirmed]').check()
           await saveOutcome()
         }
@@ -190,6 +205,7 @@ for (const locale of ['en', 'zh']) {
         await expect(diverRow('C')).toContainText(new RegExp(t('Outstanding', '待收') + '.*100.00'))
         await payBalance('C', '100')
         await openOutcome('C', 'complete')
+        await outcome.locator('[name=confirmedParticipantEmail]').check()
         await outcome.locator('[name=attendanceConfirmed]').check()
         await outcome.locator('[name=visitDelivered]').check()
         await saveOutcome()

@@ -1,3 +1,4 @@
+import { currentCash } from './payment-history'
 import { asc, desc, eq, sql } from 'drizzle-orm'
 import { transactionDb } from '@/db'
 import {
@@ -15,7 +16,8 @@ import {
   tiomanRosterPlaces,
 } from '@/db/schema'
 import { classAttendanceRecorded, tiomanAccountColumns } from './tioman-finance'
-import type { TiomanClaimInvitation } from './tioman-claim-mail'
+import { claimDelivery, type TiomanClaimInvitation } from './tioman-claim-mail'
+import { documentFailure, documentDelivery } from './tioman-document-mail'
 import { listTiomanDocuments } from './tioman-documents'
 import { tiomanDocumentMail as mail } from '@/db/schema'
 import { rosterPath } from './tioman-roster-link'
@@ -76,6 +78,8 @@ export async function readTiomanPortal(manageRosters = false) {
               deadline: entitlement.claimDeadline,
               issuedTo: entitlement.issuedCustomerId,
               invitationStatus: sql<TiomanClaimInvitation['status'] | null>`${entitlement.claimInvitation}->>'status'`,
+              legacyAttempt: sql<boolean>`(${entitlement.claimInvitation}->>'provider' is distinct from 'brevo'
+                and ${entitlement.claimInvitation} ?| array['firstAttemptAt','attemptedAt','payload'])`,
               invitationKey: sql<string | null>`${entitlement.claimInvitation}->>'key'`,
               invitationRecipient: sql<string | null>`${entitlement.claimInvitation}->'payload'->>'to'`,
             },
@@ -108,6 +112,7 @@ export async function readTiomanPortal(manageRosters = false) {
           .from(allocation)
           .innerJoin(transfer, eq(transfer.id, allocation.transferId))
           .innerJoin(receipt, eq(receipt.transferId, transfer.id))
+          .where(currentCash('tioman', transfer.id))
           .orderBy(desc(transfer.bankDate), asc(allocation.id)),
         db
           .select({
@@ -124,7 +129,8 @@ export async function readTiomanPortal(manageRosters = false) {
           .from(visit)
           .orderBy(asc(visit.startDay), asc(visit.id)),
         listTiomanDocuments(db, {portal: true}),
-        db.select({id: mail.id, status: mail.status, recipient: mail.recipient}).from(mail),
+        db.select({id: mail.id, status: mail.status, recipient: mail.recipient, attemptedAt: mail.attemptedAt,
+          firstAttemptAt: mail.firstAttemptAt, failure: documentFailure}).from(mail),
         db.select({
           id: tiomanRosterPlaces.id,
           partyId: tiomanRosterPlaces.partyId,
@@ -148,11 +154,17 @@ export async function readTiomanPortal(manageRosters = false) {
     list.push(visit)
     visitsByDiver.set(visit.participantId, list)
   }
-  type Diver = (typeof participants)[number] & { sources: typeof sources; visits: typeof visits }
+  function withDelivery(diver: typeof participants[number]) {
+    const reward = diver.reward
+    return { ...diver, reward: reward && { ...reward, invitationStatus: reward.invitationStatus &&
+      claimDelivery(reward.invitationStatus, reward.legacyAttempt) },
+      sources: byDiver.get(diver.id) ?? [], visits: visitsByDiver.get(diver.id) ?? [] }
+  }
+  type Diver = ReturnType<typeof withDelivery>
   const roster = new Map<string, Diver[]>()
   for (const diver of participants) {
     const group = roster.get(diver.partyId) ?? []
-    group.push({ ...diver, sources: byDiver.get(diver.id) ?? [], visits: visitsByDiver.get(diver.id) ?? [] })
+    group.push(withDelivery(diver))
     roster.set(diver.partyId, group)
   }
   const pendingByParty = new Map<string, typeof places>()
@@ -212,8 +224,9 @@ export async function readTiomanPortal(manageRosters = false) {
       ),
     0,
   )
+  const currentDocuments = new Set(documents.map(row => row.id))
   return {
-    instructors, documents, documentMail, manageRosters,
+    instructors, documents, documentMail: documentMail.filter(row => currentDocuments.has(row.id)).map(documentDelivery), manageRosters,
     pendingDivers,
     overdueCount,
     today,

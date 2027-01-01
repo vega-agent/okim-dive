@@ -1,5 +1,7 @@
 # Tioman courses and fun dives
 
+**1 January 2027 clarification.** [Decision 57](../superpowers/specs/2027-01-01-portal-permissions-design.md) supersedes the single-operator assumption in step 7. Listed instructors can share portal operations. Assigning someone to teach a dive does not itself give them portal access.
+
 Owner discussion, 3 December 2026. This records the agreed operating workflow and the gaps in the current app. It supersedes the initial audit assumptions about full upfront course payment, instructor availability and course rewards.
 
 The coding sequence is [1. Booking and availability](../superpowers/plans/2026-12-03-tioman-1-booking.md), [2. Payments and completion](../superpowers/plans/2026-12-03-tioman-2-payments.md) and [3. Rewards and overseas redemption](../superpowers/plans/2026-12-03-tioman-3-rewards.md). Each plan includes its own test and audit criteria.

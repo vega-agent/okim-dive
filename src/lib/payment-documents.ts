@@ -1,3 +1,4 @@
+import { currentCash } from './payment-history'
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { createHash } from 'node:crypto'
 import type { transactionDb } from '@/db'
@@ -76,10 +77,11 @@ function receiptFacts(raw: Record<string, unknown> | null, bookingId: string) {
 }
 
 export async function readReceipt(db: Database, viewer: Viewer, paymentId: string) {
-  const [row] = await db.select({ receiptNo: payments.receiptNo, bookingId: payments.bookingId, snapshot: payments.receiptSnapshot }).from(payments).innerJoin(bookings,eq(bookings.id,payments.bookingId))
+  const [row] = await db.select({ current: currentCash('overseas', payments.id), receiptNo: payments.receiptNo, bookingId: payments.bookingId, snapshot: payments.receiptSnapshot }).from(payments).innerJoin(bookings,eq(bookings.id,payments.bookingId))
     .leftJoin(customers,eq(customers.id,bookings.customerId))
     .where(and(eq(payments.id,paymentId), isNotNull(payments.verifiedAt), isNotNull(payments.receiptNo), documentAccess(viewer,false))).limit(1)
   if (!row?.receiptNo) return null
+  if (!row.current) return { withdrawn: true } as const
   const facts = receiptFacts(row.snapshot, row.bookingId)
   return facts && { ...facts, number: receiptReference(row.receiptNo) }
 }

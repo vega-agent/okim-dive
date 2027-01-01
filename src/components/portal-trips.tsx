@@ -12,9 +12,11 @@ import { createTrip, duplicateTrip, cancelTrip } from '@/lib/trip-actions'
 import { completeTrip } from '@/lib/seamless-actions'
 import { bookingRevisionList } from '@/lib/payment-schedule'
 import type { SalesMode } from '@/lib/trip-sales'
-import { tripDisplayState } from '@/lib/trip-display'
+import { isTripReadOnly, tripDisplayState } from '@/lib/trip-display'
 import FinancialActionForm from './financial-action-form'
 import PortalDialog from '@/components/portal-dialog'
+import PortalWaitlist, { useWaitlistClipboard } from './portal-waitlist'
+import type { WaitlistEntry } from '@/lib/trip-waitlist-actions'
 import IconAction, { icons } from '@/components/icon-action'
 
 export type PortalTrip = {
@@ -31,12 +33,14 @@ export type PortalTrip = {
   travelEnd: string | null
   capacity: number
   consumed: number
+  waitlist: Omit<WaitlistEntry, 'invitePath'>[]
   bookingCount: number
   confirmedCount: number
   completedCount: number
   messagesPublished: number
   messagesSeen: number
   messagesSeenTotal: number
+  messageGuests: number
 }
 
 export type PortalBookingRow = {
@@ -60,6 +64,7 @@ export default function PortalTrips({ trips, manifest, renderBooking }: {
   renderBooking: (b: PortalBookingRow) => ReactNode
 }) {
   const locale = useLocale()
+  const clipboard = useWaitlistClipboard()
   const t = (en: string, zh: string) => locale === 'zh' ? zh : en
   const [saving, setSaving] = useState(false)
   const [cancelId, setCancelId] = useState<string | null>(null)
@@ -77,8 +82,9 @@ export default function PortalTrips({ trips, manifest, renderBooking }: {
   for (const b of cancelling) refunds.set(b.currency, (refunds.get(b.currency) ?? 0) + (b.summary?.netReceivedMinor ?? 0))
 
   const tripCard = (trip: PortalTrip) => {
-    const state = tripDisplayState(trip, trip.consumed, trip.capacity)
-    const completable = trip.salesMode !== 'on_demand' && ended(trip) && trip.bookingCount > 0 && !['draft','cancelled','completed'].includes(trip.status)
+    const priority = trip.waitlist.filter(entry => entry.status === 'offered').length
+    const state = tripDisplayState(trip, trip.consumed + priority, trip.capacity)
+    const completable = trip.salesMode !== 'on_demand' && ended(trip) && trip.bookingCount > 0 && trip.status !== 'draft' && !isTripReadOnly(trip)
     const rows = manifest.filter(b => b.productId === trip.id)
     const unresolved = rows.some(b => ['awaiting_deposit', 'payment_claimed', 'deposit_verified', 'confirmed'].includes(b.status) &&
       (b.summary?.outstandingMinor !== 0 || b.pendingChange))
@@ -88,24 +94,28 @@ export default function PortalTrips({ trips, manifest, renderBooking }: {
         {badge(t(state.en, state.zh), state.tone)}
         {trip.sample && badge(t('Sample', '示例'), 'neutral')}
       </div>
-      <p className="portal-trip-facts">{date(trip.travelStart, trip.departureTimezone)} – {date(trip.travelEnd, trip.departureTimezone)} · {t('Slots', '名额')} {trip.consumed}/{trip.capacity} · {trip.bookingCount} {t('bookings', '预订')}</p>
+      <p className="portal-trip-facts">{date(trip.travelStart, trip.departureTimezone)} – {date(trip.travelEnd, trip.departureTimezone)} · {t('Slots', '名额')} {trip.consumed}/{trip.capacity} · {trip.bookingCount} {t('bookings', '预订')}
+        {priority > 0 && t(` · ${priority} reserved for the waitlist`, ` · 为候补保留 ${priority} 个名额`)}
+      </p>
       {trip.bookingCount > 0 && <p className="portal-trip-facts">{trip.confirmedCount} {t('confirmed', '已确认')} · {trip.completedCount}/{trip.bookingCount} {t('completed', '已完成')}</p>}
       <p className="portal-trip-facts">
         {trip.messagesPublished > 0
-          ? <>{t('Messages', '消息')}: {trip.messagesPublished} {t('published', '已发布')}{trip.messagesSeenTotal > 0 ? ` · ${t('seen', '已读')} ${trip.messagesSeen}/${trip.messagesSeenTotal}` : ''}</>
+          ? <>{t('Messages', '消息')}: {trip.messagesPublished} {t('published', '已发布')}{trip.messagesSeenTotal > 0 ? ` · ${t('My Okim reads', '我的 Okim 已读')} ${trip.messagesSeen}/${trip.messagesSeenTotal}` : ''}
+            {trip.messageGuests > 0 && t(` · Guests to contact separately · ${trip.messageGuests}`, ` · 需单独联系的访客 · ${trip.messageGuests}`)}</>
           : t('No messages published yet', '尚未发布消息')}
       </p>
       <div className="portal-trip-actions">
         <a className="btn btn-secondary" href={`/portal/trips/${trip.id}/messages`}>{t('Messages', '消息')}</a>
-        <a className="btn btn-secondary" href={`/portal/trips/${trip.id}`}>{t('Edit', '编辑')}</a>
+        <a className="btn btn-secondary" href={`/portal/trips/${trip.id}`}>{isTripReadOnly(trip) ? t('View', '查看') : t('Edit', '编辑')}</a>
         <form action={duplicateTrip}>
           <input type="hidden" name="tripId" value={trip.id} />
           <button className="btn btn-secondary">{t('Duplicate', '复制')}</button>
         </form>
         {completable && <button type="button" className="btn btn-primary" disabled={unresolved} onClick={() => setClosing(trip)}>{t('Close trip', '结束行程')}</button>}
-        {trip.salesMode !== 'on_demand' && trip.status !== 'cancelled' && <IconAction danger tip={t('Cancel trip', '取消行程')} onClick={() => setCancelId(trip.id)}>{icons.cancel}</IconAction>}
+        {trip.salesMode !== 'on_demand' && !isTripReadOnly(trip) && <IconAction danger tip={t('Cancel trip', '取消行程')} onClick={() => setCancelId(trip.id)}>{icons.cancel}</IconAction>}
       </div>
       {completable && unresolved && <p className="portal-hint">{t('Settle outstanding payments and confirm date changes before closing this trip.', '请先结清待付款项并确认改期选择，然后结束行程。')}</p>}
+      {trip.waitlist.length > 0 && <PortalWaitlist trip={trip} locale={locale} clipboard={clipboard} />}
       {rows.length > 0 && <details className="portal-trip-manifest">
         <summary>{t('Manifest & equipment', '名单与装备')} ({rows.length})<span className="portal-fold-chevron" aria-hidden="true" /></summary>
         <div className="portal-trip-rows">{rows.map(b => renderBooking(b))}</div>

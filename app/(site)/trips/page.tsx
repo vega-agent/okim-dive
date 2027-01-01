@@ -1,5 +1,5 @@
 // Public trip cards and dialogs use the current published catalogue.
-import type { Metadata } from 'next'
+import { publicMetadata } from '@/lib/public-metadata'
 import Link from 'next/link'
 import SiteFooter from '@/components/site-footer'
 import TripsGrid from '@/components/trips-grid'
@@ -8,10 +8,10 @@ import { getTrips } from '@/lib/trips'
 // Read trips at request time so portal edits (M5) appear without a rebuild.
 export const dynamic = 'force-dynamic'
 
-export const metadata: Metadata = {
+export const metadata = publicMetadata('trips', {
   title: 'Dive Trips - Okim Dive',
   description: 'Follow your curiosity beneath the surface. Tioman dives arranged around your plans, and organised journeys to new destinations.',
-}
+})
 
 export default async function TripsPage() {
   const trips = await getTrips()

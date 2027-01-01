@@ -6,6 +6,7 @@ import { notFound } from 'next/navigation'
 import { getTripRequirements } from '@/lib/trip-requirements'
 import { isScheduledDeparture, tripEnquiryHref } from '@/lib/trip-sales'
 import { getPublishedTripOffer } from '@/lib/trip-offer'
+import { publicMetadata } from '@/lib/public-metadata'
 import SiteFooter from '@/components/site-footer'
 import TripDetail from '@/components/trip-detail'
 import '../../../../styles/portal-tabs.css'
@@ -16,8 +17,12 @@ export async function generateMetadata({ params: paramsPromise }: { params: Prom
   const params = await paramsPromise
   const offer = await getPublishedTripOffer(params.slug)
   const trip = offer?.trip
-  if (!trip) return { title: 'Trip not found - Okim Dive' }
-  return { title: `${trip.titleEn} - Okim Dive`, description: trip.summaryEn ?? undefined }
+  if (!trip) return { title: 'Trip not found - Okim Dive', robots: { index: false } }
+  if (trip.sample) return { title: 'Dive Trips - Okim Dive', robots: { index: false, follow: false } }
+  return publicMetadata('trips', {
+    title: `${trip.titleEn} - Okim Dive`,
+    description: trip.summaryEn?.trim() || 'Review the trip details and ask Okim Dive what to prepare.',
+  }, trip.slug)
 }
 
 export default async function TripPage({ params: paramsPromise, searchParams: searchParamsPromise }: { params: Promise<{ slug: string }>; searchParams: Promise<{ interest?: string }> }) {

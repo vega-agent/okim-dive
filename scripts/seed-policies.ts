@@ -80,7 +80,7 @@ How we use booking records
 Okim Dive uses declarations to prepare the trip and make participation decisions. Okim keeps your booking, policy acceptance, payment and refund records. Where relevant, we also keep your equipment preferences, language, participation record and points transactions. Guest booking works without a member account. If you verify the booking email to claim an eligible award, the booking is linked to your account. Member sign-in uses a single-use email link.
 
 Who receives information
-Authorised instructors use booking records in the portal. A signed-in diver can view their own available records. Overseas guest receipts and invoices go to the designated instructor mailbox for forwarding. Sign-in links and eligible overseas guest points invitations go to the diver’s email. Okim uses Vercel for hosting, Neon for database storage and Resend for email delivery. We do not sell personal data or share it for marketing.
+Authorised instructors use booking records in the portal. A signed-in diver can view their own available records. Overseas guest receipts and invoices go to the designated instructor mailbox for forwarding. Sign-in links and eligible overseas guest points invitations go to the diver’s email. Okim uses Vercel for hosting, Neon for database storage and Brevo for email delivery. We do not sell personal data or share it for marketing.
 
 Payment evidence and retention
 Send payment evidence directly to Okim Dive using the instructions for your booking. Transfer screenshots sent by WhatsApp stay outside the booking app. Okim Dive keeps those screenshots until the trip is complete and the refund window has closed, then deletes them. Booking and financial records are kept as needed to manage the trip, handle refunds and meet legal obligations.
@@ -96,7 +96,7 @@ const privacyZh = `${DRAFT_ZH}
 Okim Dive 根据申报资料准备行程，并判断潜水员是否适合参加。Okim 保存预订、政策接受记录、付款和退款记录。视情况也会记录装备需求、语言偏好、参与情况及积分变动。访客无需会员账户即可预订。如你验证预订邮箱以领取符合条件的积分，该预订会关联至你的账户。会员使用发送到邮箱的一次性链接登录。
 
 谁会收到资料
-获授权的教练通过工作台处理预订。潜水员登录后可查看自己账户内的记录。海外行程访客的收据和发票发送至指定教练邮箱，由教练转交。登录链接及符合条件的海外访客积分邀请发送至潜水员的邮箱。Okim 使用 Vercel 托管网站、Neon 存储数据库，并通过 Resend 发送邮件。我们不会出售个人资料或为营销目的共享这些资料。
+获授权的教练通过工作台处理预订。潜水员登录后可查看自己账户内的记录。海外行程访客的收据和发票发送至指定教练邮箱，由教练转交。登录链接及符合条件的海外访客积分邀请发送至潜水员的邮箱。Okim 使用 Vercel 托管网站、Neon 存储数据库，并通过 Brevo 发送邮件。我们不会出售个人资料或为营销目的共享这些资料。
 
 付款凭证与保存期限
 请按预订说明直接向 Okim Dive 提供付款凭证。通过 WhatsApp 发送的转账截图保存在预订应用之外。Okim Dive 会保存截图至行程结束且退款期限届满，然后删除。预订及财务记录按行程管理、退款处理和履行法律义务所需的期限保存。

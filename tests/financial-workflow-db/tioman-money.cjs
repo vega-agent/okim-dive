@@ -15,6 +15,7 @@ test('Mei transfers RM1700 for two divers across parties: one receipt, two exact
   const pool = await openTiomanLocal()
   const db = drizzle(pool, { schema })
   const actor = 'mei-test-' + randomUUID()
+  console.log('Fixture root '+actor)
   const key = randomUUID()
   const divers = ['A', 'B', 'C'].map((n) => actor + n)
   let role = 'instructor'
@@ -38,6 +39,8 @@ test('Mei transfers RM1700 for two divers across parties: one receipt, two exact
       activityId: actor,
       expectedVersion: 1,
       mutationKey: key,
+      receivingAccount: 'Main',
+      bankId: overrides.mutationKey ?? key,
       payerName: 'Mei',
       payerEmail: 'mei@example.com',
       bankDate: '2026-01-20',
@@ -48,10 +51,12 @@ test('Mei transfers RM1700 for two divers across parties: one receipt, two exact
     for (const [k, v] of Object.entries({ ...base, ...overrides })) f.set(k, String(v))
     return f
   }
+  const previousOwner = process.env.OKIM_REGISTRATION_OWNER_USER_ID
+  process.env.OKIM_REGISTRATION_OWNER_USER_ID = actor
   let seeded = false
   try {
     const { recordTiomanPayment: record } = require('../../src/lib/tioman-payment-actions.ts')
-    await pool.query("INSERT INTO users(id,email) VALUES($1,$1||'@example.com')", [actor])
+    await pool.query("INSERT INTO users(id,email,\"emailVerified\") VALUES($1,$1||'@example.com',now())", [actor])
     seeded = true
     for (const activity of [actor, actor + 'other']) {
       await pool.query(
@@ -244,7 +249,7 @@ test('Mei transfers RM1700 for two divers across parties: one receipt, two exact
     assert.equal((await record(form(thirdPayment('100', 3)))).status, 'saved')
     assert.equal((await account(divers[0])).feeMinor, 170000)
     const joinIntent = thirdPayment('600', 4)
-    const competingIntent = { ...joinIntent, mutationKey: randomUUID(), total:'850',
+    const competingIntent = { ...joinIntent, mutationKey: randomUUID(), bankDate:'2026-01-21', total:'850',
       allocations:JSON.stringify([{participantId:divers[1],amount:'850'}]) }
     const [joining, competing] = await Promise.all([record(form(joinIntent)), record(form(competingIntent))])
     assert.deepEqual([joining.status, competing.status].sort(), ['saved', 'stale'])
@@ -283,6 +288,8 @@ test('Mei transfers RM1700 for two divers across parties: one receipt, two exact
     )
     assert.equal(await awards(), before)
   } finally {
+    if (previousOwner === undefined) delete process.env.OKIM_REGISTRATION_OWNER_USER_ID
+    else process.env.OKIM_REGISTRATION_OWNER_USER_ID = previousOwner
     if (seeded) await clean(pool, actor)
     await pool.end()
   }

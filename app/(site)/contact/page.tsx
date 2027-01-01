@@ -1,5 +1,5 @@
 // M3: the form submits via server action to the inquiries table.
-import type { Metadata } from 'next'
+import { publicMetadata } from '@/lib/public-metadata'
 import SiteFooter from '@/components/site-footer'
 import { getContactTripOptions } from '@/lib/contact-trips'
 import { isStaticContactInterest } from '@/lib/contact-options'
@@ -9,10 +9,10 @@ import ContactForm from '@/components/contact-form'
 
 export const dynamic = 'force-dynamic'
 
-export const metadata: Metadata = {
+export const metadata = publicMetadata('contact', {
   title: 'Contact - Okim Dive',
   description: 'Tell us where you are in your diving journey. Ask about courses, Tioman diving, or an organised trip with Okim Dive.',
-}
+})
 
 export default async function ContactPage({searchParams: searchParamsPromise}: {searchParams: Promise<{interest?: string | string[]}>}) {
   const [searchParams, trips, whatsapp] = await Promise.all([searchParamsPromise, getContactTripOptions(), readPublicWhatsApp()])

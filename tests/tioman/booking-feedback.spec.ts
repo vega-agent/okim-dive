@@ -1,4 +1,4 @@
-import { acceptBookingPolicy } from '../support/accept-booking-policy.mjs'
+import { acceptBookingPolicy, acceptBookingPrivacy } from '../support/accept-booking-policy.mjs'
 import { expect, test, type Locator } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
@@ -16,6 +16,15 @@ async function readable(target: Locator) {
       }),
     )
     .toBe(true)
+}
+
+async function checkDeparture(summary: Locator, locale: string, dates: string) {
+  const label = locale === 'zh' ? '行程日期' : 'Travel dates'
+  const row = summary.locator('div').filter({ has: summary.page().getByText(label, { exact: true }) })
+  await expect(row.locator('dd')).toHaveText(dates)
+  await readable(row)
+  await expect(summary.locator('.trip-payment-row time')).toHaveCount(2)
+  if (locale === 'en') expect(await summary.innerText()).not.toMatch(/\p{Script=Han}/u)
 }
 
 for (const width of [320, 390, 1280])
@@ -63,20 +72,29 @@ for (const width of [320, 390, 1280])
           const { openTiomanBrowserDb, openTiomanSession } = await import('../support/tioman-browser.mjs')
           const pool = await openTiomanBrowserDb()
           const id = 'feedback-' + randomUUID()
+          test.info().annotations.push({type:'trip',description:id})
           const session = member ? await openTiomanSession(page, 'customer') : undefined
+          if (session) test.info().annotations.push({ type: 'customer', description: session.customerId })
+          const year = new Date().getUTCFullYear() + 1
+          const zh = locale === 'zh'
+          // The same name is used for two departures. Malaysian midnight falls on the previous UTC day.
+          let dates = member
+            ? (zh ? `${year}年12月20–23日` : `20–23 Dec ${year}`)
+            : (zh ? `${year}年12月31日–${year + 1}年1月2日` : `31 Dec ${year} – 2 Jan ${year + 1}`)
           const tx = await pool.connect()
           try {
             await tx.query('begin')
             await tx.query(
               `insert into trips(id,slug,title_en,title_zh,published,status,price_amount,deposit_value,balance_due_date,travel_start,travel_end,capacity,currency,req_insurance,req_medical)
-          values ($1,$1,'Island departure','海岛行程',true,'open',1000,300,current_date+20,current_date+40,current_date+43,$2,'MYR',true,false)`,
-              [id, member ? 2 : 1],
+          values ($1,$1,'Island departure','海岛行程',true,'open',1000,300,current_date+20,$3,$4,$2,'MYR',true,false)`,
+              [id, member ? 2 : 1, member ? year+'-12-19 16:30' : year+'-12-30 16:30',
+                member ? year+'-12-22 16:30' : (year+1)+'-01-01 16:30'],
             )
             await tx.query(
               'insert into trip_deposits(id,trip_id,sort,amount,due_date,due_days) values ($1,$1,0,300,current_date+10,30)',
               [id],
             )
-            for (const kind of ['refund', 'terms'])
+            for (const kind of ['refund', 'terms', 'privacy'])
               await tx.query(
                 'insert into policy_versions(id,kind,version,body_en,body_zh) values($1,$2,999,$3,$4)',
                 [id + kind, kind, kind === 'refund' ? 'Fixture refund' : 'Fixture terms', kind === 'refund' ? '测试退款' : '测试条款'],
@@ -115,7 +133,7 @@ for (const width of [320, 390, 1280])
             await card.locator('#b-dob').fill('1990-01-01')
             await card.locator('[name=insurance]').check()
             const consent = card.locator('[name=accept_policy]')
-            const dialog = card.locator('.booking-policy-dialog')
+            const dialog = card.locator('#booking-policy-dialog')
             const review = card.locator('#booking-policies')
             const checkLanguage = async (section: Locator) => {
               if (locale === 'en') expect(await section.innerText()).not.toMatch(/[\u3400-\u9fff]/u)
@@ -124,6 +142,23 @@ for (const width of [320, 390, 1280])
             await checkLanguage(card.locator('.checkout-review'))
             await expect(card.locator('.my-disclaimer')).toContainText('Okim Dive')
             await expect(card.locator('.my-disclaimer')).not.toContainText('Iris')
+            if (!phone && !member) {
+              await review.press('Enter')
+              await expect(dialog.locator('.policy-body')).toBeFocused()
+              // Reopen before the browser delivers the previous dialog's queued close event.
+              await dialog.evaluate(async el => {
+                const checkbox = el.closest('form')!.querySelector<HTMLInputElement>('[name=accept_policy]')!
+                ;(el as HTMLDialogElement).requestClose()
+                await Promise.resolve()
+                checkbox.focus()
+                checkbox.click()
+              })
+              await expect(dialog.locator('.policy-body')).toBeFocused()
+              await expect(consent).not.toBeChecked()
+              await page.keyboard.press('Escape')
+              await expect(consent).toBeFocused()
+              await expect(consent).not.toHaveCSS('outline-style', 'none')
+            }
             if (phone) await consent.tap()
             else await consent.press('Space')
             await expect(dialog).toBeVisible()
@@ -151,6 +186,7 @@ for (const width of [320, 390, 1280])
             await consent.uncheck()
             await expect(dialog).toBeHidden()
             await acceptBookingPolicy(page)
+            await acceptBookingPrivacy(page)
             await card.locator('[name=accept_deposits]').check()
             const plan = card.locator('[name=gearPlan]')
             await expect(plan).toHaveCount(3)
@@ -227,6 +263,10 @@ for (const width of [320, 390, 1280])
               await expect(card.locator('[name=gearPlan]:checked')).toHaveValue('none')
             }
             await page.screenshot({ path: test.info().outputPath('details.png'), fullPage: true })
+            const summary = card.locator('.checkout-review .booking-summary')
+            await summary.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+            await checkDeparture(summary, locale, dates)
+            await page.screenshot({ path: test.info().outputPath('review.png') })
             const choose = async (value: string) => {
               const input = card.locator('input[name=gearPlan][value=' + value + ']')
               if (phone) await input.tap()
@@ -294,7 +334,7 @@ for (const width of [320, 390, 1280])
               await page.waitForURL('**/trips')
               await page.goBack()
               await expect(card.locator('[name=gearPlan]:checked')).toHaveValue('rent')
-              for (const key of ['insurance', 'accept_policy', 'accept_deposits']) {
+              for (const key of ['insurance', 'accept_privacy', 'accept_policy', 'accept_deposits']) {
                 await expect(card.locator('[name=' + key + ']')).not.toBeChecked()
                 if (key === 'accept_policy') await acceptBookingPolicy(page)
                 else await card.locator('[name=' + key + ']').check()
@@ -316,12 +356,78 @@ for (const width of [320, 390, 1280])
               await readable(alert)
               await card.locator('#b-emergency-name').fill('Emergency')
             }
-            await activate(card.locator('.checkout-form button[type=submit]'))
+            const submit = card.locator('.checkout-form button[type=submit]')
+            let title = zh ? '海岛行程' : 'Island departure'
+            const reviewAgain = async (screenshot: string) => {
+              await activate(submit)
+              const warning = card.locator('.checkout-review [role=alert]')
+              await expect(warning).toBeFocused()
+              await expect(submit).toBeEnabled()
+              await expect(card.locator('.booking-title')).toHaveText(title)
+              await expect(summary).toContainText(dates)
+              await readable(warning)
+              await readable(card.locator('.checkout-review h3'))
+              await checkDeparture(summary, locale, dates)
+              await page.screenshot({ path: test.info().outputPath(screenshot) })
+              await activate(warning.getByRole('button'))
+              await expect(card.locator('.booking-title')).toBeFocused()
+              await readable(card.locator('.booking-title'))
+              expect((await tx.query('select id from bookings where product_id=$1', [id])).rowCount).toBe(0)
+              await expect(card.locator('#b-name')).toHaveValue('Test Diver')
+              await expect(note).toHaveValue(enteredNote)
+              for (const key of ['insurance', 'accept_privacy', 'accept_policy', 'accept_deposits'])
+                await expect(card.locator('[name=' + key + ']')).not.toBeChecked()
+              await card.locator('[name=insurance]').check()
+              await acceptBookingPrivacy(page)
+              await acceptBookingPolicy(page)
+              await card.locator('[name=accept_deposits]').check()
+            }
+            if (!member && width === 390) {
+              dates = zh ? `${year}年12月31日–${year + 1}年1月3日` : `31 Dec ${year} – 3 Jan ${year + 1}`
+              await tx.query("update trips set travel_end=travel_end + interval '1 day' where id=$1", [id])
+              await reviewAgain('changed.png')
+            }
+            if (member && width === 1280 && zh) {
+              title = '海岛潜水行程'
+              await tx.query('update trips set title_zh=$2 where id=$1', [id, title])
+              await reviewAgain('changed.png')
+            }
+            if (member && width === 1280 && !zh) {
+              // Twice the server rejects A, then Iris restores A before the browser receives that rejection.
+              for (const attempt of [1, 2]) {
+                await tx.query("update trips set title_en='Temporary name' where id=$1", [id])
+                await page.route('**/book/' + id, async route => {
+                  const response = await route.fetch()
+                  await tx.query('update trips set title_en=$2 where id=$1', [id, title])
+                  await route.fulfill({ response })
+                }, { times: 1 })
+                await reviewAgain('restored-' + attempt + '.png')
+              }
+            }
+            if (!member && width === 1280) {
+              // Lose the response after commit. Exact retry revalidates the page with a newer offer.
+              await page.route('**/book/' + id, async route => {
+                await route.fetch()
+                await route.abort()
+              }, { times: 1 })
+              await activate(submit)
+              await expect(card.locator('.checkout-review [role=alert]')).toBeFocused()
+              expect((await tx.query('select id from bookings where product_id=$1', [id])).rowCount).toBe(1)
+              await tx.query(`update trips set title_en='Later name', title_zh='新名称', price_amount=1300,
+                travel_end=travel_end + interval '1 day' where id=$1`, [id])
+            }
+            await activate(submit)
             const reference = card.locator('.booking-id')
             await readable(reference)
             const heading = card.locator('[role=status] > h3')
             await readable(heading)
             await expect(heading).toBeFocused()
+            await expect(card.locator('.booking-title')).toHaveText(title)
+            await expect(card.locator('.booking-price')).toHaveText('MYR 1,000.00')
+            const confirmed = card.locator('[role=status] .booking-summary')
+            await checkDeparture(confirmed, locale, dates)
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+            test.info().annotations.push({ type: 'booking', description: await reference.innerText() })
             const rows = (await tx.query(
               `select id,status,policy_version_id,declarations->>'termsVersionId' as terms,accepted_at is not null as accepted
                from bookings where product_id=$1`, [id],
@@ -352,8 +458,17 @@ for (const width of [320, 390, 1280])
             }
             await expect(card.locator('.booking-pay-steps')).toBeVisible()
             await page.screenshot({ path: test.info().outputPath('confirmation.png') })
+            if (!member && width === 1280) {
+              await page.locator('[data-lang-toggle]').click()
+              await expect(card.locator('.booking-title')).toHaveText(zh ? 'Island departure' : '海岛行程')
+              await checkDeparture(confirmed, zh ? 'en' : 'zh',
+                zh ? `31 Dec ${year} – 2 Jan ${year + 1}` : `${year}年12月31日–${year + 1}年1月2日`)
+            }
+            // A newer incomplete notice cannot obscure a reservation or a full departure.
+            await tx.query("insert into policy_versions(id,kind,version,body_en,body_zh) values ($1,'privacy',1000,'Unavailable','')", [id+'unavailable'])
             await page.reload()
             await expect(reference).toHaveCount(0)
+            if (!member && width === 1280) await expect(card.locator('.booking-title')).toHaveText(zh ? 'Later name' : '新名称')
             await expect(card.locator(member ? 'a[href="/myokim"]' : 'a[href="/trips/' + id + '"]')).toBeVisible()
             if (member) {
               await card.locator('a[href="/myokim"]').click()
@@ -378,7 +493,7 @@ for (const width of [320, 390, 1280])
               await tx.query('delete from bookings where product_id=$1', [id])
               await tx.query('delete from trip_deposits where trip_id=$1', [id])
               await tx.query('delete from trips where id=$1', [id])
-              await tx.query('delete from policy_versions where id=any($1)', [[id + 'terms', id + 'refund']])
+              await tx.query('delete from policy_versions where id=any($1)', [[id + 'terms', id + 'refund', id + 'privacy', id + 'unavailable']])
               await tx.query('commit')
             } finally {
               tx.release()

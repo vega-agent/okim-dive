@@ -1,3 +1,4 @@
+import { currentCash } from './payment-history'
 import { and, eq, sql } from 'drizzle-orm'
 import {
   tiomanActivities as activities,
@@ -55,7 +56,7 @@ export async function readTiomanCompletion(tx: CalendarTransaction, participantI
     })
     .from(allocations)
     .innerJoin(receipts, eq(receipts.transferId, allocations.transferId))
-    .where(eq(allocations.participantId, participantId))
+    .where(and(eq(allocations.participantId, participantId), currentCash('tioman', allocations.transferId)))
     .orderBy(allocations.id)
   return {
     participantId,

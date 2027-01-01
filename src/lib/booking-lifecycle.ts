@@ -1,3 +1,4 @@
+import { refreshLockedWaitlist } from './trip-waitlist'
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { auditLog, bookings, customers, paymentAllocations, payments, pointsLedger } from '@/db/schema'
@@ -80,6 +81,7 @@ export async function cancelLockedBooking(
   kind: CancellationKind,
   reason: string,
   actor: string,
+  closingTrip = false,
 ): Promise<MutationResult> {
   const before = facts.summaries.get(booking.id)!
   if (booking.cancellationKind) {
@@ -124,6 +126,7 @@ export async function cancelLockedBooking(
     cancellationKind: kind,
     ...snapshot,
   })
+  if (!closingTrip) await refreshLockedWaitlist(tx, booking.productId, actor, 'withdrawal')
   await tx
     .update(bookings)
     .set({

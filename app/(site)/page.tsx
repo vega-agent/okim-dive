@@ -1,12 +1,12 @@
-import type { Metadata } from 'next'
+import { publicMetadata } from '@/lib/public-metadata'
 import Image from 'next/image'
 import Link from 'next/link'
 import SiteFooter from '@/components/site-footer'
 
-export const metadata: Metadata = {
+export const metadata = publicMetadata('home', {
   title: 'Okim Dive - Scuba Diving Adventures in Tioman',
   description: 'Scuba diving courses in Tioman and dive trips in Malaysia and beyond.',
-}
+})
 
 // Keep reading and keyboard order aligned with the visible layout, even before hydration.
 function Philosophy({ layout }: { layout: 'desktop' | 'mobile' }) {

@@ -6,10 +6,14 @@ for (const locale of ['en', 'zh']) {
   test('published trips reach the enquiry form and retain the selected ID in ' + locale, async ({ page }) => {
     const pool = await openTiomanBrowserDb()
     const id = randomUUID()
+    console.log('Catalogue fixture', id)
     const slug = 'reef-' + id
     const email = id + '@example.com'
     const draft = 'Which dates would suit our group?'
-    const title = locale === 'en' ? 'Lantern Reef' : '灯笼礁之旅'
+    // The local review catalogue can already contain a published Lantern Reef.
+    const titleEn = 'Lantern Reef ' + id.slice(0, 8)
+    const titleZh = '灯笼礁之旅 ' + id.slice(0, 8)
+    const title = locale === 'en' ? titleEn : titleZh
     const summary = locale === 'en' ? 'Watch the reef at dusk.' : '在黄昏时分探索珊瑚礁。'
     const choice = 'trip:' + id
     const tioman = locale === 'zh'
@@ -21,9 +25,9 @@ for (const locale of ['en', 'zh']) {
     try {
       await pool.query(`insert into trips
         (id, slug, sales_mode, published, title_en, title_zh, summary_en, summary_zh, price_amount, deposit_value)
-        values ($1,$2,'on_demand',false,'Lantern Reef','灯笼礁之旅','Watch the reef at dusk.','在黄昏时分探索珊瑚礁。',0,0),
+        values ($1,$2,'on_demand',false,$5,$6,'Watch the reef at dusk.','在黄昏时分探索珊瑚礁。',0,0),
                ($3,$4,'historical_demo',true,'Historical reef','历史行程',null,null,0,0)`,
-      [id, slug, id + '-historical', slug + '-historical'])
+      [id, slug, id + '-historical', slug + '-historical', titleEn, titleZh])
       await page.setViewportSize({ width: locale === 'en' ? 1280 : 390, height: 844 })
       await page.addInitScript(lang => localStorage.setItem('okim-language', lang), locale)
       await page.goto('/trips')
@@ -39,7 +43,7 @@ for (const locale of ['en', 'zh']) {
 
       await pool.query('update trips set published=true, dive_site_en=$2 where id=$1', [id, tioman ? 'Tioman' : null])
       const response = await page.goto('/trips')
-      expect(await response.text()).toContain('Lantern Reef')
+      expect(await response.text()).toContain(titleEn)
       await expect(historicalCard).toHaveCount(0)
       await expect(card.getByRole('heading')).toHaveText(title)
       await expect(card).toContainText(summary)
@@ -100,6 +104,7 @@ for (const locale of ['en', 'zh']) {
 test('a catalogue read failure shows availability feedback without offering bundled trips', async ({ page }) => {
   const pool = await openTiomanBrowserDb()
   const id = randomUUID()
+  console.log('Catalogue fixture', id)
   try {
     await pool.query(`insert into trips
       (id,slug,sales_mode,published,title_en,title_zh,price_amount,deposit_value)
@@ -129,13 +134,14 @@ test('a catalogue read failure shows availability feedback without offering bund
 test('catalogue, detail and checkout agree as a published departure changes', async ({ page }) => {
   const pool = await openTiomanBrowserDb()
   const id = randomUUID()
+  console.log('Departure fixture', id)
   try {
     await pool.query(`insert into trips
       (id,slug,sales_mode,published,status,title_en,title_zh,price_amount,deposit_value,
        travel_start,travel_end,balance_due_date,capacity)
       values ($1,$1,'scheduled',true,'open','Reef departure','珊瑚礁行程',500,100,
               current_date+30,current_date+32,current_date+20,1)`, [id])
-    for (const kind of ['refund','terms']) {
+    for (const kind of ['refund','terms', 'privacy']) {
       await pool.query('insert into policy_versions(id,kind,version,body_en,body_zh) values($1,$2,999,$3,$4)',
         [id+kind,kind,'Test policy','测试条款'])
     }
@@ -163,16 +169,25 @@ test('catalogue, detail and checkout agree as a published departure changes', as
     await pool.query('update trip_deposits set due_date=current_date-10 where trip_id=$1', [id])
     await pool.query("update trips set status='open', balance_due_date=current_date-5, travel_start=current_date-1, travel_end=current_date where id=$1", [id])
     await check('Booking closed', '.booking-intro')
-    for (const status of ['completed', 'departed', 'cancelled']) {
+    await pool.query("update trips set status='departed' where id=$1", [id])
+    await check('Departed', '.booking-intro')
+    await expect(page.locator('#guest-email')).toHaveCount(0)
+    for (const status of ['completed', 'cancelled', 'draft']) {
       await pool.query('update trips set status=$2 where id=$1', [id,status])
-      await check(status[0].toUpperCase()+status.slice(1), '.booking-intro')
+      await page.goto('/trips')
+      await expect(card).toHaveCount(0)
+      await page.goto('/contact?interest=trip:' + id)
+      await expect(page.locator('#interest')).toHaveValue('')
+      await expect(page.locator('#interest option[value="trip:' + id + '"]')).toHaveCount(0)
+      await page.goto('/book/' + id + '?signIn=1')
+      await expect(page).toHaveURL(/\/myokim$/)
     }
   } finally {
     try {
       await pool.query('delete from bookings where id=$1',[id])
       await pool.query('delete from trip_deposits where trip_id=$1',[id])
       await pool.query('delete from trips where id=$1',[id])
-      await pool.query('delete from policy_versions where id=any($1)',[[id+'terms',id+'refund']])
+      await pool.query('delete from policy_versions where id=any($1)',[[id+'terms',id+'refund',id+'privacy']])
     } finally { await pool.end() }
   }
 })

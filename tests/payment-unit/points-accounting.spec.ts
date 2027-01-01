@@ -126,6 +126,23 @@ test('a later Tioman reversal uses any already-expired points before creating re
   expect(overdrawn.total).toBe(90)
 })
 
+test('an overseas refund cannot consume another award merely because expiry posted first', () => {
+  const now = new Date('2026-06-01')
+  const old = { id: 'old', type: 'earned', bookingId: 'earlier', sourceLotId: null, points: 100, expiresAt: now }
+  const live = { ...old, id: 'live', bookingId: 'later', expiresAt: new Date('2027-01-01') }
+  const balance = (spent: number, expired: number, reversed: number) => spendablePoints([
+    old, live,
+    { ...live, id: 'use', type: 'redeemed', sourceLotId: 'live', points: -20 },
+    { ...old, id: 'earlier-use', type: 'redeemed', sourceLotId: 'old', points: -spent },
+    { ...old, id: 'expiry', type: 'expired', sourceLotId: 'old', points: -expired },
+    { ...old, id: 'refund', type: 'reversed', sourceLotId: 'old', points: -reversed },
+  ], new Set(['earlier', 'later']), now)
+  expect(balance(0, 100, 10)).toMatchObject({available:80, total:80})
+  expect(balance(0, 90, 10)).toMatchObject({available:80, total:80})
+  expect(balance(90, 10, 20)).toMatchObject({available:70, total:70})
+  expect(balance(90, 0, 20)).toMatchObject({available:70, total:70})
+})
+
 test('each restored allocation expires at its own cutoff and never credits the original lot twice', () => {
   const expiry = new Date('2027-01-10T00:00:00Z')
   const award = { id: 'award', type: 'earned', points: 100, bookingId: 'completed', sourceLotId: null, expiresAt: expiry }

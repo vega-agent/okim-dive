@@ -1,18 +1,14 @@
 import { eq } from 'drizzle-orm'
-import { Resend } from 'resend'
+import { sendBrevoMail } from './brevo-mail'
 import { registrationChallenges } from '@/db/schema'
-import { localEmailsDisabled } from './local-email-gate'
 import { digest } from './registration-verification'
 import type { PaymentTransaction } from './payment-queries'
 
 type VerificationMail = { to: string; subject: string; text: string }
 async function sendEmail(message: VerificationMail) {
-  if (localEmailsDisabled()) return
-  const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
-    from: process.env.EMAIL_FROM!,
-    ...message,
-  })
-  if (error) throw Error('Verification mail unavailable')
+  // prepareVerification already reserved the attempt with this challenge.
+  const result = await sendBrevoMail(message)
+  if (result !== 'accepted' && result !== 'suppressed') throw Error('Verification mail unavailable')
 }
 
 export async function deliverRegistrationMail(

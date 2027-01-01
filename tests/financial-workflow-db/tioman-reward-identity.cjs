@@ -47,13 +47,14 @@ test('Iris can correct a pending diver email once, with an audit and the origina
       ).rows[0]
     const pending = await read()
     assert.equal(pending.issued_customer_id, null)
-    const request = { activityId, participantId: diver, expectedVersion: await version(), participantEmail: email }
+    const request = { activityId, participantId: diver, expectedVersion: await version(), participantEmail: email, confirmedParticipantEmail: email }
+    assert.equal((await correctTiomanRewardEmail(form({...request, confirmedParticipantEmail:''}))).status,'invalid')
     assert.equal((await correctTiomanRewardEmail(form(request))).status, 'saved')
     assert.deepEqual(await read(), { ...pending, issued_customer_id: verified })
     assert.equal(
       (
         await correctTiomanRewardEmail(
-          form({ ...request, expectedVersion: await version(), participantEmail: 'other@example.com' }),
+          form({ ...request, expectedVersion: await version(), participantEmail: 'other@example.com', confirmedParticipantEmail:'other@example.com' }),
         )
       ).status,
       'issued',
@@ -141,6 +142,7 @@ test('correcting a duplicate address reconciles both verified divers against the
           participantId,
           expectedVersion: await version(),
           outcome: 'complete',
+          confirmedParticipantEmail: emails[0],
           attendanceConfirmed: 'on',
           mutationKey: randomUUID(),
         }),
@@ -166,6 +168,7 @@ test('correcting a duplicate address reconciles both verified divers against the
             participantId: students[1],
             expectedVersion: await version(),
             participantEmail: emails[1],
+            confirmedParticipantEmail: emails[1],
           }),
         )
       ).status,

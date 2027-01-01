@@ -14,6 +14,7 @@ import {
 } from '@/db/schema'
 import { requireInstructor } from './portal-actions'
 import { requireLinkedRosterOwner } from './tioman-roster-owner'
+import { validEmail } from './registration-invitations'
 import { lockInstructorCalendar } from './instructor-availability'
 import { deliverTiomanClaimInvitation, pendingClaimInvitation } from './tioman-claim-mail'
 import { issueMatchedTiomanEntitlement, reconcilePreviousDiverEmail } from './tioman-rewards'
@@ -27,7 +28,8 @@ export async function correctTiomanRewardEmail(form: FormData) {
   const email = String(form.get('participantEmail') ?? '')
     .trim()
     .toLowerCase()
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { status: 'invalid' as const }
+  if (!validEmail(email) || email.includes(';') || String(form.get('confirmedParticipantEmail') ?? '').trim().toLowerCase() !== email)
+    return { status: 'invalid' as const }
   const result = await transactionDb.transaction(async (tx) => {
     await lockInstructorCalendar(tx)
     const [activity] = await tx
@@ -49,6 +51,10 @@ export async function correctTiomanRewardEmail(form: FormData) {
     if (!diver?.deadline) return { status: 'invalid' as const }
     await requireLinkedRosterOwner(tx, Boolean(diver.rosterId), actor)
     if (diver.issued) return { status: 'issued' as const }
+    // The reserved worker can still submit its original payload after a pause.
+    // This calendar lock also serializes claim reservations and corrections.
+    const previousEmail = diver.email?.trim().toLowerCase()
+    if (previousEmail !== email && diver.invitation?.status === 'sending') return { status: 'sending' as const }
 
     // Match the customer-before-entitlement lock order used by redemption and issuance.
     await tx
@@ -73,7 +79,6 @@ export async function correctTiomanRewardEmail(form: FormData) {
         .set({ version: version + 1 })
         .where(eq(activities.id, activityId))
     }
-    const previousEmail = diver.email?.trim().toLowerCase()
     if (previousEmail && previousEmail !== email) await reconcilePreviousDiverEmail(tx, activityId, previousEmail)
     const now = new Date()
     const issued = await issueMatchedTiomanEntitlement(tx, participantId, now)

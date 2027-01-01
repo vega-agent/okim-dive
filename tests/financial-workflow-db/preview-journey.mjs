@@ -1,7 +1,7 @@
 // One owner-coordinated browser run. Use only the explicitly approved 3100 preview.
 // Requires PLAYWRIGHT_BASE_URL, matching AUTH_URL, OKIM_DISABLE_EMAILS=1,
 // OKIM_PREVIEW_PID, OKIM_PREVIEW_CWD, and OKIM_RUN_HOSTED_PAYMENT_JOURNEY=1.
-import { acceptBookingPolicy } from '../support/accept-booking-policy.mjs'
+import { acceptBookingPolicy, acceptBookingPrivacy } from '../support/accept-booking-policy.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -82,10 +82,10 @@ async function seed(pool, secret, targetVerified) {
         (SELECT meta::jsonb->>'approval' FROM audit_log WHERE id='payment-review-20261123' AND action='review_fixtures_replaced') AS approval,
         EXISTS(SELECT 1 FROM audit_log WHERE id='payment-schedule-20261123' AND action='payment_schedule_migrated') AS migrated,
         (SELECT u.id FROM customers c JOIN users u ON u.id=c.user_id WHERE c.id='CUS-001' AND u.role='instructor') AS instructor,
-        (SELECT count(DISTINCT kind)::int FROM policy_versions WHERE kind IN ('refund','terms')) AS policies
+        (SELECT count(DISTINCT kind)::int FROM policy_versions WHERE kind IN ('refund','terms','privacy')) AS policies
     `)
     assert.ok(target.database === 'neondb' && target.approval === reviewedFixtures && target.migrated &&
-      target.instructor && target.policies === 2, 'Expected migrated review database, owner, and two policy kinds.')
+      target.instructor && target.policies === 3, 'Expected migrated review database, owner, and three policy kinds.')
     targetVerified()
     await db.query("INSERT INTO users(id,email,name,role) VALUES ($1,$2,$3,'customer')", [userId, email, name])
     await db.query("INSERT INTO customers(id,user_id,email,name) VALUES ($1,$2,$3,$4)", [customerId, userId, email, name])
@@ -133,6 +133,7 @@ async function cleanup(pool) {
           p.booking_id IN (SELECT id FROM owned_journey_bookings)) AS source_linked_refunds,
         (SELECT count(*)::int FROM audit_log WHERE action='booking_policy_accepted' AND entity_id IN (SELECT id FROM owned_journey_bookings)
           AND nullif(meta::jsonb->>'refundVersionId','') IS NOT NULL AND nullif(meta::jsonb->>'termsVersionId','') IS NOT NULL AND
+          nullif(meta::jsonb->>'privacyVersionId','') IS NOT NULL AND meta::jsonb->>'privacyAccepted'='true' AND
           meta::jsonb->>'depositsNonRefundableAcknowledged'='true') AS accepted
       FROM bookings b JOIN owned_journey_bookings owned ON b.id=owned.id
     `)
@@ -218,11 +219,12 @@ async function bookTrip(page) {
   await page.locator('#b-dob').fill('1990-05-15')
   const schedule = page.locator('form .booking-summary')
   for (const amount of ['200.00', '300.00', '500.00']) await expect(schedule).toContainText(amount)
+  await acceptBookingPrivacy(page)
   await acceptBookingPolicy(page, { viaButton: true })
   await page.locator('input[name="accept_deposits"]').check()
   await page.getByRole('radio', { name: 'Bring all', exact: true }).click()
   await expect(page.locator('form input[name="equipment"]')).toHaveValue(/"mask":"own"/)
-  for (const field of ['insurance', 'medical', 'accept_policy', 'accept_deposits']) {
+  for (const field of ['insurance', 'medical', 'accept_privacy', 'accept_policy', 'accept_deposits']) {
     await expect(page.locator('input[name="' + field + '"]')).toBeChecked()
   }
   await expect(page.locator('select[name="cert_level"]')).toHaveValue('Open Water')
@@ -274,6 +276,8 @@ async function recordPayment(page, card, amount, bankDate, preview) {
   await expect(dialog).toBeVisible()
   await dialog.locator('input[name="amount"]').fill(amount)
   await dialog.locator('input[name="paidOn"]').fill(bankDate)
+  await dialog.locator('[name=receivingAccount]').fill('Main')
+  await dialog.locator('[name=bankId]').fill(randomUUID())
   for (const value of preview) await expect(dialog).toContainText(value)
   await dialog.getByRole('button', { name: 'Confirm payment', exact: true }).click()
   await expect(dialog).toBeHidden({ timeout: 12_000 })

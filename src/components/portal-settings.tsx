@@ -1,7 +1,9 @@
 'use client'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { useLocale } from '@/lib/use-locale'
-import { updateSettings } from '@/lib/trip-actions'
+import type { instructorAccess } from '@/lib/instructor-access'
+import { updateInstructorAccess, updateSettings } from '@/lib/trip-actions'
 import CardHelp from '@/components/portal-card-help'
 import TranslateButton from '@/components/translate-button'
 
@@ -10,8 +12,73 @@ export type PortalSettingsData = {
   welcomePoints: { openWater: number | null; advancedOpenWater: number | null }
   publicWhatsApp: string
   defaultRmRate: number
-  instructorEmails: string[]
+  instructorAccess: ReturnType<typeof instructorAccess>
   paymentInstructions: { en: string; zh: string; sample: boolean }
+}
+
+function InstructorAccess({ access }: { access: PortalSettingsData['instructorAccess'] }) {
+  const locale = useLocale()
+  const t = (en: string, zh: string) => locale === 'zh' ? zh : en
+  const router = useRouter()
+  const [pending, startTransition] = useTransition()
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof updateInstructorAccess>>['status'] | 'failed' | null>(null)
+  const feedback = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (status && !pending) feedback.current?.scrollIntoView({ block: 'nearest' })
+  }, [pending, status])
+  // Another settings form can refresh the page while an edit is in progress.
+  // The draft keeps the revision it started from until saved or rejected as stale.
+  const [draft, setDraft] = useState<{ emails: string; revision: string } | null>(null)
+  const errors = {
+    invalid: t('Enter a valid email address on each line.', '请检查邮箱格式，每行填写一个有效的邮箱地址。'),
+    selfLockout: t('Keep your own email on this list to retain access.', '请保留自己的邮箱，否则你将无法进入工作台。'),
+    stale: t('The list changed elsewhere. Review the latest list and make your changes again.', '名单已在其他地方更新。请核对最新名单后重新修改。'),
+    failed: t('Couldn’t confirm the save. Refresh the page and sign in again if needed.', '无法确认是否已保存。请刷新页面，必要时重新登录。'),
+  }
+  const error = status && status !== 'saved' ? errors[status] : null
+  const invalid = status === 'invalid' || status === 'selfLockout'
+  return <form className="booking-form portal-form instructor-access" method="post" onSubmit={event => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setStatus(null)
+    startTransition(async () => {
+      try {
+        const result = await updateInstructorAccess(form)
+        if (result.status === 'stale') router.refresh()
+        if (result.status === 'saved' || result.status === 'stale') setDraft(null)
+        setStatus(result.status)
+      } catch {
+        setStatus('failed')
+      }
+    })
+  }}>
+    <h3 className="span-2">{t('Instructor access', '教练工作台权限')}</h3>
+    <p className="portal-hint span-2">{t('Verified instructors on either list can view diver details, manage bookings and record payments and refunds.', '任一名单上的教练验证邮箱后，均可查看潜水员资料、管理预订及登记收款和退款。')}</p>
+    <div className="span-2">
+      <h4>{t('Site administrator’s list (read-only)', '网站管理员设置（只读）')}</h4>
+      {access.deployment.length ? <ul>
+        {access.deployment.map(email => <li key={email}>{email}
+          {access.overlap.includes(email) && <span> · {t('On both lists', '两份名单中都有')}</span>}
+        </li>)}
+      </ul> : <p>{t('No addresses', '暂无邮箱')}</p>}
+    </div>
+    <input type="hidden" name="revision" value={draft?.revision ?? access.revision} />
+    <label className="span-2">{t('Portal list (one email per line)', '工作台名单（每行一个邮箱）')}
+      <textarea name="emails" rows={3} readOnly={pending} autoCapitalize="none" spellCheck={false}
+        aria-invalid={invalid} aria-describedby={error ? 'access-help access-error' : 'access-help'}
+        value={draft?.emails ?? access.stored.join('\n')}
+        onChange={event => {
+          setDraft({ emails: event.target.value, revision: draft?.revision ?? access.revision })
+          setStatus(null)
+        }} />
+    </label>
+    <p className="portal-hint span-2" id="access-help">{t('Only clear this list if your email is on the site administrator’s list. Access ends on the next portal request once an address is off both lists.', '仅当网站管理员设置的名单中已有你的邮箱时，才可清空工作台名单。邮箱从两份名单中移除后，下次访问工作台时权限即失效。')}</p>
+    <div className="span-2 access-feedback" ref={feedback}>
+      {error && <p id="access-error" role="alert">{error}</p>}
+      {status === 'saved' && <p role="status">{t('Portal list saved.', '工作台名单已保存。')}</p>}
+      <button className="btn btn-secondary" disabled={pending}>{pending ? t('Saving…', '保存中…') : t('Save portal list', '保存工作台名单')}</button>
+    </div>
+  </form>
 }
 
 export default function PortalSettings({ data }: { data: PortalSettingsData }) {
@@ -31,7 +98,6 @@ export default function PortalSettings({ data }: { data: PortalSettingsData }) {
           <li>{t('Spending earns points at the rate in effect when the diver completes the activity. Later refunds use that same rate.', '消费积分按潜水员完成活动时的比例计算。之后如有退款，仍按该比例扣回积分。')}</li>
           <li>{t('The redemption rate applies when points are used. Each completed redemption keeps its recorded discount.', '抵扣时按当时的积分比例计算，已完成的抵扣保留原金额。')}</li>
           <li>{t('The default RM rate pre-fills new trips; each trip keeps its own rate.', '默认 RM 汇率用于新行程的预填；每个行程保留自己的汇率。')}</li>
-          <li>{t('Instructor emails grant portal access on next sign-in. The server environment list always keeps access as a safety fallback.', '教练邮箱在下次登录时授予工作台权限。服务器环境列表始终保留访问权限作为安全兜底。')}</li>
           <li>{t('Payment instructions stay labelled Sample until Iris confirms them. Bank details are never committed to the repository.', '付款说明在 Iris 确认前始终标注为示例。银行资料绝不提交到代码仓库。')}</li>
         </ol>
       </CardHelp>
@@ -92,14 +158,7 @@ export default function PortalSettings({ data }: { data: PortalSettingsData }) {
       <button className="btn btn-secondary span-2">{t('Save default rate', '保存默认汇率')}</button>
     </form>
 
-    <form action={updateSettings} className="booking-form portal-form">
-      <h3 className="span-2">{t('Instructor email allowlist', '教练邮箱白名单')}</h3>
-      <input type="hidden" name="key" value="instructor_emails" />
-      <label className="span-2">{t('One email per line', '每行一个邮箱')}
-        <textarea name="emails" rows={3} required defaultValue={data.instructorEmails.join('\n')} placeholder={t('instructor@example.com', 'instructor@example.com')} />
-      </label>
-      <button className="btn btn-secondary span-2">{t('Save allowlist', '保存白名单')}</button>
-    </form>
+    <InstructorAccess access={data.instructorAccess} />
 
     <form action={updateSettings} className="booking-form portal-form">
       <h3 className="span-2">{t('Public WhatsApp', '公开 WhatsApp 联系方式')}</h3>
@@ -124,7 +183,7 @@ export default function PortalSettings({ data }: { data: PortalSettingsData }) {
       </div>
       <div className="translate-field ta span-2">
         <label htmlFor="instructions-zh">{t('Instructions (Chinese)', '付款说明（中文）')}</label>
-        <textarea id="instructions-zh" name="instructionsZh" ref={instructionsZh} rows={3} defaultValue={data.paymentInstructions.zh} placeholder={t('显示在账单上的银行转账资料…', '显示在账单上的银行转账资料…')} />
+        <textarea id="instructions-zh" name="instructionsZh" ref={instructionsZh} rows={3} defaultValue={data.paymentInstructions.zh} placeholder={t('Bank transfer details shown on invoices…', '显示在账单上的银行转账资料…')} />
         <TranslateButton from="en" to="zh" getTexts={() => [instructionsEn.current?.value ?? '']} onResults={([v]) => { if (v && instructionsZh.current) instructionsZh.current.value = v }} />
       </div>
       <div className="portal-field span-2">

@@ -32,7 +32,7 @@ export default function CustomerSetup() {
     <div className="booking-card">
       <h2 className="booking-title">{t('Welcome to Okim Dive', '欢迎来到 Okim Dive')}</h2>
       <p className="booking-intro">{t('One quick setup step: choose the name Iris will know you by. It is unique to you — if another diver already uses it, add a surname or initial.', '只需一步设置：请选择 Iris 认识你的称呼。此名称为你独有——若已有其他潜水员使用，请加上姓氏或首字母。')}</p>
-      <form onSubmit={submit} className="booking-form">
+      <form method="post" onSubmit={submit} className="booking-form">
         <div className="form-group">
           <label htmlFor="setup-name">{t('Your name', '你的称呼')} *</label>
           <input id="setup-name" name="name" required minLength={2} maxLength={200} autoComplete="name"

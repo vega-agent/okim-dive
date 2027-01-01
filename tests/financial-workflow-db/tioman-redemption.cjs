@@ -31,6 +31,7 @@ test('an issued course lot pays only the overseas final instalment, once and bef
         attendanceConfirmed: 'on',
         mutationKey: randomUUID(),
         participantEmail: email,
+        confirmedParticipantEmail: email,
       }),
     )
     assert.equal(outcome.status, 'saved')

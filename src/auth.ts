@@ -1,36 +1,32 @@
 /**
- * Auth.js v5 — email magic links via Resend. No passwords.
+ * Auth.js v5 — email magic links via Brevo. No passwords.
  * MVP-SPEC §3: single-use, 15-minute expiry, resend cooldown; role-gated portal.
- * Instructor allowlist: AUTH_INSTRUCTOR_EMAILS (comma-separated).
+ * Instructor access combines deployment addresses and the current stored list.
  * Customer identity (§3): CUS-xxx created only AFTER email verification,
  * provisioned in the session callback (database strategy fires post-verify).
  */
 import { createVerifiedAuthUser } from './lib/registration-verification'
+import { confirmedGuestAddress } from './lib/overseas-guest-identity'
 import type { EmailProviderSendVerificationRequestParams } from 'next-auth/providers/email'
 import type { Adapter } from 'next-auth/adapters'
 import NextAuth, { AuthError } from 'next-auth'
 import { reserveInvitationSend } from '@/lib/invitation-send-budget'
 import { localEmailsDisabled } from '@/lib/local-email-gate'
 import { DrizzleAdapter } from '@auth/drizzle-adapter'
-import Resend from 'next-auth/providers/resend'
-import { Resend as ResendClient } from 'resend'
+import { sendBrevoMail } from './lib/brevo-mail'
 import { and, eq, gt, ne, sql } from 'drizzle-orm'
 import { db, transactionDb } from '@/db'
 import { users, accounts, sessions, verificationTokens, settings } from '@/db/schema'
 import { ensureCustomerForUser } from '@/lib/customers'
+import { deploymentInstructors, storedInstructors } from './lib/instructor-access'
 
-const instructorEmails = (process.env.AUTH_INSTRUCTOR_EMAILS ?? '')
-  .split(',')
-  .map((e) => e.trim().toLowerCase())
-  .filter(Boolean)
-
-export async function isInstructorEmail(email: string) {
-  if (instructorEmails.includes(email)) return true
+export async function isInstructorEmail(input: string) {
+  const email = input.trim().toLowerCase()
+  if (deploymentInstructors().includes(email)) return true
   if (!db) return false
   try {
     const [row] = await db.select().from(settings).where(eq(settings.key, 'instructor_emails'))
-    const emails = (row?.value as { emails?: unknown } | undefined)?.emails
-    return Array.isArray(emails) && emails.some(value => String(value).toLowerCase() === email)
+    return storedInstructors(row?.value).includes(email)
   } catch {
     return false
   }
@@ -98,6 +94,7 @@ export async function maySignIn(email: string) {
   ) OR EXISTS (
     SELECT 1 FROM overseas_guest_claims c JOIN bookings b ON b.id = c.booking_id
     WHERE b.guest_email = ${email} AND b.customer_id IS NULL AND c.deadline >= now()
+      AND b.status = 'completed' AND ${confirmedGuestAddress(sql`b.id`, sql`b.guest_email`)}
   ) OR EXISTS (
     SELECT 1 FROM tioman_entitlements WHERE normalized_email = ${email} AND issued_customer_id IS NULL
       AND award_points > 0 AND claim_deadline >= now()
@@ -105,21 +102,18 @@ export async function maySignIn(email: string) {
   return result.rows.length > 0
 }
 
-async function sendSignInEmail({ identifier, url, provider, expires }: EmailProviderSendVerificationRequestParams) {
+async function sendSignInEmail({ identifier, url, expires }: EmailProviderSendVerificationRequestParams) {
   const email = identifier.toLowerCase()
-  if (!transactionDb) throw new Error('Database unavailable')
-  const budget = await transactionDb.transaction(tx => reserveInvitationSend(tx, email, 'verify'))
+  if (!transactionDb) throw new MagicLinkDeliveryFailed('Sign-in mail unavailable')
+  if (!localEmailsDisabled()) await checkSendRate(email, expires)
+  const budget = await transactionDb.transaction(tx => reserveInvitationSend(tx, email, 'sign_in'))
   if (budget !== 'reserved') throw new MagicLinkRateLimit(budget === 'cooldown' ? 'EMAIL_COOLDOWN' : 'EMAIL_RATE_LIMIT')
-  if (localEmailsDisabled()) return
-  await checkSendRate(email, expires)
-  const client = new ResendClient(provider.apiKey as string)
-  const { error } = await client.emails.send({
-    from: provider.from as string,
+  const result = await sendBrevoMail({
     to: email,
     subject: 'Your Okim Dive sign-in link · 你的 Okim Dive 登录链接',
     html: magicLinkEmail(url),
   })
-  if (error) throw new MagicLinkDeliveryFailed('Sign-in mail unavailable')
+  if (result !== 'accepted' && result !== 'suppressed') throw new MagicLinkDeliveryFailed('Sign-in mail unavailable')
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -132,18 +126,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
   } satisfies Adapter : undefined,
   providers: [
-    Resend({
-      apiKey: process.env.RESEND_API_KEY,
-      from: process.env.EMAIL_FROM ?? 'Okim Dive <onboarding@resend.dev>',
+    {
+      // The historical route ID keeps issued links and registration handoff guards intact.
+      id: 'resend',
+      type: 'email',
+      name: 'Okim Dive',
       maxAge: 15 * 60, // §3: short expiry
-      sendVerificationRequest(params) {
+      sendVerificationRequest(params: EmailProviderSendVerificationRequestParams) {
         const delivery = sendSignInEmail(params)
         // Auth.js awaits the token hash before observing delivery. Handle an early
         // rejection now and return the original promise so Auth.js still receives it.
         void delivery.catch(() => {})
         return delivery
       },
-    }),
+    },
   ],
   session: { strategy: 'database', maxAge: 7 * 24 * 60 * 60 },
   pages: { signIn: '/book' }, // entry page: choose a trip (M4)
@@ -171,15 +167,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
     async session({ session, user }) {
       if (!db) return session
-      const email = user.email?.toLowerCase() ?? ''
-      // Role from the instructor allowlist (idempotent). Settings-managed
-      // (M5 item 6); the env list always keeps access as a safety fallback.
-      const isInstructor = await isInstructorEmail(email)
+      const email = user.email?.trim().toLowerCase() ?? ''
+      // The adapter joins the current user on every database session read.
+      // A historic role is not permission to use the portal.
+      const isInstructor = !!user.emailVerified && await isInstructorEmail(email)
       if (isInstructor && user.role !== 'instructor') {
         await db.update(users).set({ role: 'instructor' }).where(eq(users.id, user.id))
       }
       // Customer ID created only after verification (§3); permanent thereafter.
-      const customerId = await ensureCustomerForUser(user.id, email, user.name)
+      const customerId = user.emailVerified ? await ensureCustomerForUser(user.id, email, user.name) : ''
       session.user = {
         ...session.user,
         id: user.id,

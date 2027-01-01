@@ -15,10 +15,10 @@ const notices: Record<string, [string, string]> = {
     'Enter your own email and a preferred name of 2–200 characters.',
     '请输入自己的邮箱和 2 至 200 个字符的常用名。',
   ],
-  closed: ['Iris has closed this invitation. Ask her for a new link.', 'Iris 已关闭此邀请，请向她索取新链接。'],
-  expired: ['This invitation has expired. Ask Iris for a new link.', '此邀请已过期，请向 Iris 索取新链接。'],
+  closed: ['This invitation is closed. To join, ask Iris for a new link.', 'Iris 已关闭此邀请，请向她索取新链接。'],
+  expired: ['This invitation has expired. To join, ask Iris for a new link.', '此邀请已过期，请向 Iris 索取新链接。'],
   full: [
-    'All membership places on this invitation have been used. Ask Iris for a new link.',
+    'All places on this invitation are used. To join, ask Iris for a new link.',
     '此邀请的会员名额已满，请向 Iris 索取新链接。',
   ],
   sent: ['Check your email for the verification link.', '请查看邮件并打开验证链接。'],
@@ -33,7 +33,7 @@ const notices: Record<string, [string, string]> = {
     'This verification email has expired. Request a new email from your invitation.',
     '验证邮件已过期，请通过邀请链接重新申请。',
   ],
-  used: ['This email link has already been used. Sign in to continue.', '此验证链接已使用，请登录以继续。'],
+  used: ['This email link has already been used. If you need help, contact Iris.', '此验证链接已使用。如需帮助，请联系 Iris。'],
   switchAccount: ['Sign out of this account to verify a different email.', '请先退出当前账户，再验证其他邮箱。'],
   ordinary: ['Use your usual sign-in link to continue.', '请使用常用账户登录。'],
   signedIn: ['You are already signed in.', '你已登录。'],
@@ -84,11 +84,14 @@ export default function RegistrationInvitation({
   useEffect(() => {
     if (result.startsWith('/api/auth/callback/resend?')) window.location.replace(result)
   }, [result])
-  const notice = notices[result || state]
+  const status = result || state
+  const notice = notices[status]
+  const ended = ['full', 'expired', 'closed', 'used', 'expiredProof', 'invalidProof'].includes(status)
   const [preferredName, setPreferredName] = useState('')
   const [email, setEmail] = useState('')
   const canJoin = state === 'open' && !account
   const normalDestination = slug && /^[A-Za-z0-9_-]+$/.test(slug) ? '/book/' + slug : '/myokim'
+  const destination = !account && normalDestination.startsWith('/book/') ? normalDestination + '?signIn=1#booking-email' : normalDestination
   return (
     <main className={styles.page} data-locale-managed>
       <div className={styles.card}>
@@ -100,7 +103,7 @@ export default function RegistrationInvitation({
               {zh ? '当前账户' : 'Signed in as'} {account}
             </p>
           )}
-          {(canJoin || proof !== undefined) && (
+          {!ended && (canJoin || proof !== undefined) && (
             <form action={action} className={styles.form}>
               {proof === undefined ? (
                 <>
@@ -160,13 +163,13 @@ export default function RegistrationInvitation({
               {notice[zh ? 1 : 0]}
             </p>
           )}
-          {retryPath && result && (
+          {retryPath && result && (!ended || status === 'expiredProof') && (
             <p>
-              <a href={retryPath}>{zh ? '返回邀请' : 'Return to invitation'}</a>
+              <a className={styles.returnLink} href={retryPath}>{zh ? '返回邀请' : 'Return to invitation'}</a>
             </p>
           )}
           <p>
-            <a href={normalDestination}>
+            <a className={styles.returnLink} href={destination}>
               {account
                 ? normalDestination.startsWith('/book/')
                   ? zh

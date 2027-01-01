@@ -23,24 +23,25 @@ export function clearHistoryDrafts() {
   drafts.forEach((_, id) => remove(id))
 }
 
-export function useHistoryDraft(scope: string, names: string[], restore: (draft: Draft) => void) {
+export function useHistoryDraft(scope: string, names: string[], restore: (draft: Draft) => void, active = true) {
   const entry = useRef('')
   const [initial, setInitial] = useState<Draft>()
-  const resume = useEffectEvent((draft: Draft) => {
+  const resume = useEffectEvent((draft?: Draft) => {
     setInitial(draft)
-    restore(draft)
+    if (draft) restore(draft)
   })
 
   useLayoutEffect(() => {
-    const id = history.state?.okimDraft
-    const saved = drafts.get(id)
-    if (!saved || saved.scope !== scope || saved.expires <= Date.now()) return
-    entry.current = id
+    // A temporary checkout interruption unmounts the fields. Drop their old
+    // initial values and re-read the latest unexpired draft when they return.
+    const id = entry.current || history.state?.okimDraft
+    const saved = active ? drafts.get(id) : undefined
+    const current = saved && saved.scope === scope && saved.expires > Date.now() ? saved.draft : undefined
+    if (current) entry.current = id
     // Browser history is only available after hydration. Restore before paint
     // so a returning guest never sees the sign-in step flash.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    resume(saved.draft)
-  }, [scope])
+    resume(current)
+  }, [scope, active])
 
   function update(changes: Partial<Draft>) {
     if (!entry.current) {

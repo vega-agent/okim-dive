@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { eq } = require('drizzle-orm')
 const { classFixture, form, actor } = require('../support/tioman-class-fixture.cjs')
+const { readTiomanPortal } = require('../../src/lib/tioman-portal-data.ts')
 const schema = require('../../src/db/schema.ts')
 const {
   recordTiomanPayment,
@@ -19,6 +20,7 @@ const {
 test('a guest payer covers a member and a guest: independent invoices, original-payer partial refunds and safe forwarding retries', async () => {
   await classFixture(
     async ({ tx, activityId, students, version }) => {
+      console.log('Fixture actor and activity', actor, activityId)
       const member = randomUUID(),
         unverified = randomUUID()
       const memberEmail = member + '@example.com',
@@ -46,6 +48,7 @@ test('a guest payer covers a member and a guest: independent invoices, original-
         payerPhone: '555',
         bankDate: '2025-03-01',
         reference: 'SHARED',
+        receivingAccount: 'Main', bankId: randomUUID(),
         total: '400',
         documentLocale: 'zh',
         allocations: JSON.stringify(
@@ -55,18 +58,23 @@ test('a guest payer covers a member and a guest: independent invoices, original-
       const originalMailbox = process.env.IRIS_DOCUMENT_EMAIL
       try {
         delete process.env.IRIS_DOCUMENT_EMAIL
-        const payment = await recordTiomanPayment(pay)
+        const { mailUnconfirmed, ...payment } = await recordTiomanPayment(pay)
+        assert.equal(mailUnconfirmed, true)
         assert.equal(payment.status, 'saved')
         const [queued] = await mail()
         assert.equal(queued.id, payment.receiptId)
         assert.equal(queued.status, 'failed')
+        assert.equal(queued.attemptedAt, null)
+        assert.equal(queued.firstAttemptAt, null)
         assert.equal(queued.recipient, null)
         assert.match(queued.body, /收款收据/)
         assert.match(queued.body, /Student 0/)
         assert.match(queued.body, /Student 1/)
         assert.match(queued.body, /MYR 400.00/)
         process.env.IRIS_DOCUMENT_EMAIL = 'iris-forwarding@example.com'
-        const retry = form({ documentId: payment.receiptId })
+        const current = async (documentId = payment.receiptId) => form({ documentId, mailRevision:
+          (await readTiomanPortal()).documentMail.find(row => row.id === documentId).revision })
+        const retry = await current()
         await retryTiomanDocument(retry)
         const [sent] = await mail()
         assert.equal(sent.recipient, process.env.IRIS_DOCUMENT_EMAIL)
@@ -84,6 +92,7 @@ test('a guest payer covers a member and a guest: independent invoices, original-
             expectedVersion: await version(),
             mutationKey: randomUUID(),
             outcome: 'complete',
+            confirmedParticipantEmail: i === 0 ? memberEmail.toUpperCase() : guestEmail,
             attendanceConfirmed: 'on',
           })
           const result = await recordTiomanOutcome(intent)
@@ -143,28 +152,38 @@ test('a guest payer covers a member and a guest: independent invoices, original-
         assert.equal((await listTiomanDocuments(tx, { portal: true })).length, 4)
         assert.equal((await mail()).length, 3)
 
-        // Recover an interrupted sender with its frozen payload. A fresh lease or an
-        // expired provider key cannot start another send.
+        // A paused receipt sender may still submit its payload after a long delay.
+        // A finished attempt with an uncertain response still needs review.
         const mailId = eq(schema.tiomanDocumentMail.id, payment.receiptId)
         const state = async () => (await tx.select().from(schema.tiomanDocumentMail).where(mailId))[0]
         const lease = { status: 'sending', firstAttemptAt: new Date(), attemptedAt: new Date() }
         await tx.update(schema.tiomanDocumentMail).set(lease).where(mailId)
-        await retryTiomanDocument(retry)
+        await retryTiomanDocument(await current())
         assert.equal((await state()).status, 'sending')
         await tx
           .update(schema.tiomanDocumentMail)
           .set({ attemptedAt: new Date(Date.now() - 120000) })
           .where(mailId)
-        await retryTiomanDocument(retry)
-        assert.equal((await state()).status, 'suppressed')
+        await retryTiomanDocument(await current())
+        assert.equal((await state()).status, 'sending')
+        await tx.update(schema.tiomanDocumentMail).set({ status: 'uncertain' }).where(mailId)
+        await retryTiomanDocument(await current())
+        assert.equal((await state()).status, 'review')
         assert.equal((await state()).firstAttemptAt.getTime(), lease.firstAttemptAt.getTime())
         assert.equal((await state()).body, sent.body)
         await tx
           .update(schema.tiomanDocumentMail)
           .set({ status: 'uncertain', firstAttemptAt: new Date(Date.now() - 86400001) })
           .where(mailId)
-        await retryTiomanDocument(retry)
+        await retryTiomanDocument(await current())
         assert.equal((await state()).status, 'review')
+
+        // A stalled invoice also cannot be taken over.
+        const invoiceMail = eq(schema.tiomanDocumentMail.id, secondInvoice)
+        await tx.update(schema.tiomanDocumentMail)
+          .set({ ...lease, attemptedAt: new Date(Date.now() - 120000) }).where(invoiceMail)
+        await retryTiomanDocument(await current(secondInvoice))
+        assert.equal((await mail()).find((row) => row.id === secondInvoice).status, 'sending')
 
         // An old event has no queued message. Replaying its financial mutation cannot backfill one.
         await tx.delete(schema.tiomanDocumentMail).where(eq(schema.tiomanDocumentMail.id, payment.receiptId))

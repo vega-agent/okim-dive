@@ -1,6 +1,7 @@
-import { acceptBookingPolicy } from '../support/accept-booking-policy.mjs'
+import { acceptBookingPolicy, acceptBookingPrivacy } from '../support/accept-booking-policy.mjs'
 import { expect, test } from '@playwright/test'
 import { createHash, randomUUID } from 'node:crypto'
+import { appendFile } from 'node:fs/promises'
 
 for (const locale of ['en', 'zh']) for (const width of [390, 1280]) {
   test(`overseas guest to individual points claim ${locale} ${width}`, async ({ page, browser }, info) => {
@@ -9,18 +10,20 @@ for (const locale of ['en', 'zh']) for (const width of [390, 1280]) {
     const pool = await openTiomanBrowserDb()
     const id = 'overseas-' + randomUUID()
     const email = id + '@example.com'
+    const firstAddress = width === 390 ? id + '-first@example.com' : email
     const transfer = { en: 'Fixture transfer directions', zh: '测试付款说明', sample: width === 390 }
     const irisPage = await browser.newPage({baseURL:process.env.TIOMAN_BASE_URL})
-    const iris = await openTiomanSession(irisPage)
+    const iris = await openTiomanSession(irisPage, 'instructor', true)
     const tx = await pool.connect()
     let seeded = false
     try {
+      await appendFile(info.outputPath('fixture-ids.txt'), id+' '+iris.userId+'\n')
       await tx.query('begin')
       await tx.query(`insert into trips(id,slug,title_en,title_zh,published,status,price_amount,deposit_value,balance_due_date,travel_start,travel_end,capacity,currency,req_cert_level,req_min_dives,req_insurance,req_medical)
         values ($1,$1,'Island departure','海岛行程',true,'open',1000,300,current_date+20,current_date+40,current_date+43,2,'MYR','advanced',40,true,false)`,[id])
       await tx.query('insert into trip_deposits(id,trip_id,sort,amount,due_date,due_days) values ($1,$1,0,300,current_date+10,30)',[id])
-      for (const kind of ['refund','terms']) await tx.query('insert into policy_versions(id,kind,version,body_en,body_zh) values($1,$2,999,$3,$4)',[id+kind,kind,'Fixture policy','测试条款'])
-      await tx.query("insert into settings(key,value) values ('overseas_guest_rewards',$1)",[{ activeFrom:new Date().toISOString() }])
+      for (const kind of ['refund','terms', 'privacy']) await tx.query('insert into policy_versions(id,kind,version,body_en,body_zh) values($1,$2,999,$3,$4)',[id+kind,kind,'Fixture policy','测试条款'])
+      expect((await tx.query("select key from settings where key='overseas_guest_rewards'")).rows).toEqual([])
       await tx.query("insert into settings(key,value) values ('payment_instructions',$1)",[transfer])
       await tx.query('commit')
       seeded = true
@@ -52,6 +55,7 @@ for (const locale of ['en', 'zh']) for (const width of [390, 1280]) {
       await expect(form.locator('[name=medical]')).toHaveCount(0)
       await form.locator('[name=insurance]').check()
       await acceptBookingPolicy(page)
+      await acceptBookingPrivacy(page)
       await form.locator('[name=accept_deposits]').check()
       const tripsLink = page.locator(width === 390 ? '.mobile-nav a[href="/trips"]' : '.nav-menu a[href="/trips"]')
       await tripsLink.click()
@@ -67,7 +71,7 @@ for (const locale of ['en', 'zh']) for (const width of [390, 1280]) {
       await expect(form.locator('[name=cert_level]')).toHaveValue('Open Water')
       await expect(form.locator('#b-dob')).toHaveValue('1990-01-01')
       expect(JSON.parse(await form.locator('[name=equipment]').inputValue()).choices.mask).toBe('own')
-      for (const key of ['insurance','accept_policy','accept_deposits']) {
+      for (const key of ['insurance','accept_privacy','accept_policy','accept_deposits']) {
         await expect(form.locator('[name='+key+']')).not.toBeChecked()
         if (key === 'accept_policy') await acceptBookingPolicy(page)
         else await form.locator('[name='+key+']').check()
@@ -79,6 +83,7 @@ for (const locale of ['en', 'zh']) for (const width of [390, 1280]) {
         : (locale === 'en' ? transfer.en : transfer.zh), {exact:true})).toBeVisible()
       if (transfer.sample) await expect(page.getByText(transfer.en,{exact:true})).toHaveCount(0)
       const bookingId = (await page.locator('.booking-id').innerText()).trim()
+      await appendFile(info.outputPath('fixture-ids.txt'), bookingId+'\n')
       await tripsLink.click()
       await page.waitForURL('**/trips')
       await page.goBack()
@@ -104,31 +109,81 @@ for (const locale of ['en', 'zh']) for (const width of [390, 1280]) {
       expect((await tx.query('select 1 from verification_tokens where identifier=$1',[email])).rowCount).toBe(0)
 
       await irisPage.goto('/portal')
-      for (const amount of [300,700]) {
-        await irisPage.locator('#requests').getByRole('button',{name:'Record payment'}).click()
+      await irisPage.setViewportSize({width,height:844})
+      const instalments = width === 390 ? [500,500] : [300,700]
+      for (const [i,amount] of instalments.entries()) {
+        const checkChinese = locale === 'zh' && i === 1
+        if (checkChinese) await irisPage.locator('[data-lang-toggle]').click()
+        await irisPage.locator('#requests').getByRole('button',{name:checkChinese?'登记收款':'Record payment'}).click()
         const dialog = irisPage.locator('dialog[open]')
         await dialog.locator('[name=amount]').fill(String(amount))
-        await dialog.getByRole('button',{name:'Confirm payment'}).click()
+        await dialog.locator('[name=receivingAccount]').fill('Main')
+        await dialog.locator('[name=bankId]').fill(randomUUID())
+        if (!checkChinese) expect(await dialog.innerText()).not.toMatch(/[\u3400-\u9fff]/)
+        expect(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+        const confirm = dialog.getByRole('button',{name:checkChinese?'确认收款':'Confirm payment'})
+        await confirm.click()
+        if (i === 1 && amount === instalments[0]) {
+          const distinct = dialog.locator('[name=distinctFrom]')
+          await expect(distinct).toBeVisible()
+          await expect(distinct).not.toBeChecked()
+          await expect(confirm).toBeDisabled()
+          expect(await messages()).toHaveLength(1)
+          await distinct.check()
+          await dialog.locator('[name=amount]').fill('400')
+          await expect(distinct).toHaveCount(0)
+          await dialog.locator('[name=amount]').fill('500')
+          await confirm.click()
+          await expect(distinct).not.toBeChecked()
+          await distinct.check()
+          await confirm.click()
+        }
         await expect(dialog).toHaveCount(0)
+        if (checkChinese) await irisPage.locator('[data-lang-toggle]').click()
         await expect(irisPage.locator('.portal-payment-confirmation a')).toBeVisible()
         const mails = await messages()
-        expect(mails).toHaveLength(amount === 300 ? 1 : 2)
+        expect(mails).toHaveLength(i+1)
         expect(mails.every(m => m.kind === 'receipt' && m.recipient === iris.email && m.status === 'suppressed')).toBe(true)
         expect(mails.some(m => m.body.includes('MYR '+amount+'.00') && m.body.includes(bookingId))).toBe(true)
         expect((await booking()).status).toBe('confirmed')
+        if (i === 0) {
+          await irisPage.locator('#requests').getByRole('button',{name:'Cancel booking'}).click()
+          const category = dialog.locator('[name=cancellationKind]')
+          await expect(category).toHaveValue('')
+          await expect(dialog.getByRole('button',{name:'Cancel booking'})).toBeDisabled()
+          await category.selectOption('operator_cancelled')
+          await expect(dialog.locator('.portal-hint').filter({hasText:'Refund due'})).toContainText('MYR '+amount+'.00')
+          await dialog.getByRole('button',{name:'Back'}).click()
+        }
       }
       expect((await tx.query('select 1 from points_ledger where booking_id=$1',[bookingId])).rowCount).toBe(0)
       await tx.query('update trips set travel_start=current_date-5, travel_end=current_date-1 where id=$1',[id])
       await irisPage.reload()
-      await irisPage.locator('#completions').getByRole('button',{name:'Mark completed'}).click()
+      if (locale === 'zh') await irisPage.locator('[data-lang-toggle]').click()
+      const completeLabel = locale === 'zh' ? '标记完成' : 'Mark completed'
+      await irisPage.locator('#completions').getByRole('button',{name:completeLabel}).click()
       const dialog = irisPage.locator('dialog[open]')
       await dialog.locator('[name=participated]').check()
-      await dialog.getByRole('button',{name:'Mark completed'}).click()
+      await expect(dialog.locator('[name=guestEmail]')).toHaveValue(email)
+      await irisPage.screenshot({path:info.outputPath('guest-completion.png')})
+      if (locale === 'en') expect(await dialog.innerText()).not.toMatch(/[㐀-鿿]/)
+      expect(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+      await expect(dialog).toContainText(locale === 'en' ? /one calendar month/i : '一个日历月')
+      await expect(dialog).toContainText(locale === 'en' ? /invitation only for unclaimed points/i : /待领取的积分.*才会.*邀请/)
+      const confirmed = dialog.locator('[name=confirmedGuestEmail]')
+      await expect(confirmed).not.toBeChecked()
+      await confirmed.check()
+      await dialog.locator('[name=guestEmail]').fill('typo@example.com')
+      await dialog.locator('[name=guestEmail]').fill(firstAddress)
+      await expect(confirmed).not.toBeChecked()
+      await confirmed.check()
+      await dialog.getByRole('button',{name:completeLabel}).click()
       await expect(dialog).toHaveCount(0)
+      if (locale === 'zh') await irisPage.locator('[data-lang-toggle]').click()
       const mail = await messages()
       expect(mail).toHaveLength(4)
       expect(mail.find(m => m.kind === 'invoice')).toMatchObject({recipient:iris.email,status:'suppressed'})
-      expect(mail.find(m => m.kind === 'invitation')).toMatchObject({recipient:email,status:'suppressed'})
+      expect(mail.find(m => m.kind === 'invitation')).toMatchObject({recipient:firstAddress,status:'suppressed'})
       expect(mail.find(m => m.kind === 'invitation').body).toContain('/myokim')
       const dates = (await tx.query(`select deadline, expires_at, deadline = (((completed_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kuala_Lumpur') + interval '1 month') AT TIME ZONE 'Asia/Kuala_Lumpur' as correct
         from overseas_guest_claims join bookings on bookings.id=booking_id where booking_id=$1`,[bookingId])).rows[0]
@@ -140,7 +195,18 @@ for (const locale of ['en', 'zh']) for (const width of [390, 1280]) {
       const record = irisPage.locator('#booking-'+bookingId)
       await record.getByText('Guest emails',{exact:true}).click()
       if (locale === 'zh') await irisPage.locator('[data-lang-toggle]').click()
+      if (firstAddress !== email) {
+        await record.getByRole('button',{name:locale === 'zh'?'核对访客邮箱':'Check guest email'}).click()
+        await expect(dialog.locator('[name=guestEmail]')).toHaveValue(firstAddress)
+        await dialog.locator('[name=guestEmail]').fill(email)
+        await dialog.locator('[name=confirmedGuestEmail]').check()
+        await dialog.getByRole('button',{name:locale === 'zh'?'保存邮箱':'Save address'}).click()
+        await expect(dialog).toHaveCount(0)
+        expect((await booking()).guest_email).toBe(email)
+        expect((await messages()).find(m=>m.kind==='invitation')).toMatchObject({recipient:email,attempt:2,status:'suppressed'})
+      }
       const invitation = record.locator('form').filter({hasText:locale === 'en' ? 'Points invitation' : '积分邀请'})
+      await expect(record).toContainText(locale === 'en' ? /Verify by.*Malaysia time/ : /验证截止时间.*马来西亚时间/)
       await expect(invitation).toContainText(email)
       await expect(invitation).toContainText(locale === 'en' ? 'Email suppressed' : '邮件发送已关闭')
       if (locale === 'en') expect(await record.innerText()).not.toMatch(/[㐀-鿿]/)
@@ -152,9 +218,10 @@ for (const locale of ['en', 'zh']) for (const width of [390, 1280]) {
       await tx.query("update overseas_guest_mail set attempted_at=now()-interval '2 minutes' where booking_id=$1 and kind='invitation'",[bookingId])
       await tx.query("update audit_log set at=(now() at time zone 'UTC')-interval '2 minutes' where entity_id=$1 and action='invitation_mail_attempt'",[hash])
       await invitation.getByRole('button').click()
-      await expect.poll(async () => (await messages()).find(m => m.kind === 'invitation').attempt).toBe(2)
+      await expect.poll(async () => (await messages()).find(m => m.kind === 'invitation').attempt).toBe(firstAddress===email?2:3)
       expect((await messages()).find(m => m.kind === 'invitation').body).toBe(mail.find(m => m.kind === 'invitation').body)
-      expect((await tx.query('select deadline from overseas_guest_claims where booking_id=$1',[bookingId])).rows[0].deadline).toEqual(dates.deadline)
+      expect((await tx.query('select deadline, expires_at from overseas_guest_claims where booking_id=$1',[bookingId])).rows[0])
+        .toEqual({deadline:dates.deadline,expires_at:dates.expires_at})
       const invoiceLink = '/invoice/'+bookingId
       expect((await irisPage.goto(invoiceLink))?.status()).toBe(200)
       await expect(irisPage.locator('main')).toContainText('Guest Diver')
@@ -183,6 +250,7 @@ for (const locale of ['en', 'zh']) for (const width of [390, 1280]) {
         if (seeded) {
           await tx.query('begin')
           const where = ' in (select id from bookings where product_id=$1)'
+          await tx.query("delete from audit_log where entity='bank_evidence' and entity_id in (select id from payments where booking_id"+where+")",[id])
           await tx.query('delete from payment_allocations where payment_id in (select id from payments where booking_id'+where+')',[id])
           for (const table of ['points_ledger','overseas_guest_mail','overseas_guest_claims','payments','payment_claims','invoices','booking_stages'])
             await tx.query('delete from '+table+' where booking_id'+where,[id])
@@ -190,9 +258,9 @@ for (const locale of ['en', 'zh']) for (const width of [390, 1280]) {
           await tx.query('delete from bookings where product_id=$1',[id])
           await tx.query('delete from trip_deposits where trip_id=$1',[id])
           await tx.query('delete from trips where id=$1',[id])
-          await tx.query('delete from policy_versions where id=any($1)',[[id+'terms',id+'refund']])
-          await tx.query("delete from settings where key in ('overseas_guest_rewards','payment_instructions')")
-          await tx.query("delete from audit_log where action='invitation_mail_attempt' and entity_id=$1",[createHash('sha256').update(email).digest('hex')])
+          await tx.query('delete from policy_versions where id=any($1)',[[id+'terms',id+'refund',id+'privacy']])
+          await tx.query("delete from settings where key='payment_instructions'")
+          await tx.query("delete from audit_log where action='invitation_mail_attempt' and entity_id=any($1)",[[email,firstAddress].map(e=>createHash('sha256').update(e).digest('hex'))])
           await tx.query('delete from verification_tokens where identifier=$1',[email])
           await tx.query('delete from sessions where "userId" in (select id from users where email=$1)',[email])
           await tx.query('delete from customers where email=$1',[email])

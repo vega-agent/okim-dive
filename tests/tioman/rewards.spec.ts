@@ -62,6 +62,8 @@ for (const locale of ['en', 'zh']) {
           await payment.locator('[name=payerEmail]').fill(sponsor.email)
           await payment.locator('[name=bankDate]').fill(date)
           await payment.locator('[name=reference]').fill('Course-' + tags.join(''))
+          await payment.locator('[name=receivingAccount]').fill('Main')
+          await payment.locator('[name=bankId]').fill(fixture.id + tags.join(''))
           await payment.locator('[name=total]').fill(String(amount * tags.length))
           for (const tag of tags) await payment.getByLabel('Student ' + tag, { exact: true }).fill(String(amount))
           await payment.getByRole('button', button('Save payment', '保存收款')).click()
@@ -81,6 +83,8 @@ for (const locale of ['en', 'zh']) {
         }
         const complete = async (tag: string, visit = false) => {
           await startOutcome(tag, 'complete')
+          if (await outcome.locator('[name=participantEmail]').inputValue())
+            await outcome.locator('[name=confirmedParticipantEmail]').check()
           await outcome.locator('[name=attendanceConfirmed]').check()
           if (visit) await outcome.locator('[name=visitDelivered]').check()
           await saveOutcome()

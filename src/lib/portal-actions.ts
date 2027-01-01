@@ -1,16 +1,18 @@
 'use server'
 
+import { lockedWaitlist, saveWaitlist } from './trip-waitlist'
 import { claimGuestPoints } from './overseas-guest-claims'
+import { confirmGuestEmail } from './overseas-guest-identity'
 import { queueGuestDocument, queueGuestInvitation, deliverGuestMail } from './overseas-guest-mail'
 import { awardExpiry, pointsValidityMonths } from './points-validity'
 import { auth } from '@/auth'
 import { transactionDb } from '@/db'
-import { auditLog, bookings, payments, pointsLedger, trips, inquiries, customers, settings, invoices, overseasGuestClaims } from '@/db/schema'
-import { and, eq } from 'drizzle-orm'
+import { auditLog, bookings, pointsLedger, trips, inquiries, customers, settings, invoices, overseasGuestClaims, overseasGuestMail } from '@/db/schema'
+import { and, eq, isNull, ne, or } from 'drizzle-orm'
 import { randomUUID } from 'crypto'
 import { recordCompletedCorrection } from './payment-actions'
 import { hasPendingDateDecision } from './booking-lifecycle'
-import { readLockedPaymentFacts } from './payment-queries'
+import { lockPaymentBooking, readLockedPaymentFacts } from './payment-queries'
 import { readIssuedTiomanLots } from './tioman-issued-lots'
 import { isScheduledDeparture } from './trip-sales'
 import { cashAward, readEarnRmPerPoint, readRedemptionRate, redemptionDiscountMinor, spendablePoints } from './points-accounting'
@@ -30,6 +32,38 @@ export async function refundPayment(form: FormData) {
   if(result.status==='stale') throw Error('Booking changed. Review the current payment record.')
 }
 
+export async function correctGuestEmail(form: FormData) {
+  const actor = await requireInstructor()
+  if (!transactionDb) throw Error('Database unavailable')
+  const id = String(form.get('bookingId') ?? '')
+  const invite = await transactionDb.transaction(async tx => {
+    const locked = await lockPaymentBooking(tx,id)
+    if (!locked || locked.booking.customerId || !locked.booking.guestEmail ||
+        ['cancelled','expired','eligibility_declined'].includes(locked.booking.status)) throw Error('Guest email unavailable')
+    const { booking } = locked
+    const completed = booking.status === 'completed'
+    const [claim] = completed ? await tx.select().from(overseasGuestClaims).where(eq(overseasGuestClaims.bookingId,id)) : []
+    const address = await confirmGuestEmail(tx,booking,form,actor,completed ? 'claim' : 'contact')
+    const changed = address !== booking.guestEmail
+    if (changed && !completed) {
+      const waiting = await lockedWaitlist(tx, booking.productId)
+      const inquiryId = waiting.active.get(address)
+      // Correcting an address can pass on an existing turn but opens no new seats.
+      if (inquiryId) await saveWaitlist(tx, waiting, actor, waiting.queue.turns.length,
+        { id: inquiryId, status: 'booked', bookingId: booking.id })
+    }
+    if (!claim) return false
+    if (changed && claim.deadline < new Date()) throw Error('Guest email claim window closed')
+    if (await claimGuestPoints(tx,address,undefined,id)) {
+      if (changed) await tx.update(overseasGuestMail).set({status:'linked'}).where(eq(overseasGuestMail.id,'invitation:'+id))
+      return false
+    }
+    return changed
+  })
+  if (invite) await deliverGuestMail('invitation:'+id)
+  revalidatePath('/portal'); revalidatePath('/myokim'); revalidatePath('/invoice/[bookingId]','page')
+}
+
 export async function completeBooking(form: FormData) {
   const actor = await requireInstructor()
   if (form.get('participated') !== 'on') throw new Error('Confirm individual participation before completion')
@@ -46,6 +80,7 @@ export async function completeBooking(form: FormData) {
     const facts=await readLockedPaymentFacts(tx,[booking])
     if(facts.summaries.get(id)?.outstandingMinor!==0) throw Error('Full payment required before confirming participation')
     if(await hasPendingDateDecision(tx,trip.id,[booking.id]))throw Error('Record the diver’s date decision before completion')
+    if (booking.guestEmail) booking.guestEmail = await confirmGuestEmail(tx,booking,form,actor,'completion')
     const existing = await tx.select().from(pointsLedger).where(and(eq(pointsLedger.bookingId, id), eq(pointsLedger.type, 'earned')))
     const [rules] = existing.length ? [] : await tx.select({ value: settings.value }).from(settings).where(eq(settings.key, 'points_rules'))
     // Previously awarded payment lots reconcile at the historical RM1 earning rate.
@@ -69,9 +104,7 @@ export async function completeBooking(form: FormData) {
     if (booking.guestEmail) {
       credited = 0
       await queueGuestDocument(tx, booking, facts.summaries.get(id)!)
-      const [policy] = await tx.select().from(settings).where(eq(settings.key, 'overseas_guest_rewards'))
-      const activeFrom = policy?.value?.activeFrom
-      if (points > 0 && typeof activeFrom === 'string' && Date.parse(activeFrom) <= now.getTime()) {
+      if (points > 0) {
         const deadline = awardExpiry(now, 1)
         await tx.insert(overseasGuestClaims).values({ bookingId: id, deadline, ...award })
         if (await claimGuestPoints(tx, booking.guestEmail, undefined, id)) credited = points
@@ -124,14 +157,13 @@ export async function redeemPoints(form: FormData) {
     }
     if (String(booking.paymentRevision) !== form.get('expectedRevision')) return {status: 'stale'} as const
     if (!trip || booking.productType !== 'trip' || !isScheduledDeparture(trip) || trip.status !== 'open' || !trip.travelStart || trip.travelStart <= new Date() || booking.status !== 'awaiting_deposit' || booking.cancelledAt || booking.cancellationKind || booking.completedAt || booking.eligibilityStatus === 'declined' || ledger.some(e => e.bookingId === id && e.type === 'redeemed')) throw new Error('Redemption unavailable')
-    const existingPayments = await tx.select().from(payments).where(eq(payments.bookingId, id))
-    if (existingPayments.length) throw new Error('Apply points before payment')
+    const facts=await readLockedPaymentFacts(tx,[booking])
+    if (facts.payments.length) throw new Error('Apply points before payment')
     const [configured] = await tx.select().from(settings).where(eq(settings.key, 'points_rules'))
     const conversion = readRedemptionRate(configured?.value)
     const rules = { capPct: 20, ...configured?.value, ...conversion, restoration: 'operator_cancelled_or_postponement_declined' }
     const rate = Number(trip.rmRate)
     const cap = Math.min(20, Number(rules.capPct))
-    const facts=await readLockedPaymentFacts(tx,[booking])
     const before=facts.summaries.get(id)!
     const final=before.stages[before.stages.length-1]
     if (!(rate > 0) || !Number.isFinite(cap) || cap<=0 || before.discountMinor!==0) throw Error('Invalid redemption terms')
@@ -174,7 +206,8 @@ export async function handleInquiry(form: FormData) {
   if (!transactionDb) throw new Error('Database unavailable')
   await transactionDb.transaction(async tx => {
     const id = String(form.get('inquiryId') ?? '')
-    const changed = await tx.update(inquiries).set({ status: 'handled' }).where(and(eq(inquiries.id, id), eq(inquiries.status, 'new'))).returning({ id: inquiries.id })
+    const changed = await tx.update(inquiries).set({ status: 'handled' }).where(and(eq(inquiries.id, id), eq(inquiries.status, 'new'),
+      or(isNull(inquiries.interestDetail), ne(inquiries.interestDetail, 'waitlist')))).returning({ id: inquiries.id })
     if (changed.length) await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'inquiry_handled', entity: 'inquiry', entityId: id })
   })
   revalidatePath('/portal')
@@ -182,6 +215,6 @@ export async function handleInquiry(form: FormData) {
 
 export async function resendGuestMessage(form: FormData) {
   await requireInstructor()
-  await deliverGuestMail(String(form.get('messageId') ?? ''), true)
+  await deliverGuestMail(String(form.get('messageId') ?? ''), String(form.get('mailRevision') ?? ''))
   revalidatePath('/portal')
 }

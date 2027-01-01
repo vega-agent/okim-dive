@@ -84,10 +84,13 @@ export function spendablePoints<T extends Lot>(
     expired: { lot: T; amount: number }[] = []
   for (const lot of earned) {
     const amount = balances.get(lot.id)!
+    const eligible = lot.tiomanEntitlementId
+      ? issuedTiomanEntitlementIds.has(lot.tiomanEntitlementId)
+      : lot.bookingId && completed.has(lot.bookingId)
     if (amount <= 0) {
       // A later refund may reverse points that had already expired unspent.
       // Only the part actually over-redeemed can reduce another lot's balance.
-      const overlappingExpiry = lot.tiomanEntitlementId && issuedTiomanEntitlementIds.has(lot.tiomanEntitlementId)
+      const overlappingExpiry = lot.type === 'earned' && eligible
         && lot.expiresAt && lot.expiresAt <= now ? Math.min(-amount, writtenOff.get(lot.id) ?? 0) : 0
       total += overlappingExpiry
       available += amount + overlappingExpiry
@@ -100,9 +103,6 @@ export function spendablePoints<T extends Lot>(
       if (manualIds.has(lot.id)) total -= amount
       continue
     }
-    const eligible = lot.tiomanEntitlementId
-      ? issuedTiomanEntitlementIds.has(lot.tiomanEntitlementId)
-      : lot.bookingId && completed.has(lot.bookingId)
     if (lot.type === 'manual' || lot.type === 'restored' || eligible) {
       spendable.push({ lot, amount })
       available += amount

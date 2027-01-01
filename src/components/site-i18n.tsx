@@ -72,12 +72,26 @@ export default function SiteI18n() {
   const mountedRef = useRef(false)
 
   useEffect(() => {
+    // Next can replace the title after hydration. Keep crawler metadata in the
+    // server language and use the already-localized heading for authored trips.
+    const tripTitle = pathname.startsWith('/trips/') ? document.querySelector('[data-trip-title]') : null
+    function syncPublicTitle() {
+      const source = document.head.querySelector<HTMLMetaElement>('meta[property="og:title"]')?.content
+      if (!source) return false
+      const localized = tripTitle?.textContent ? tripTitle.textContent + ' - Okim Dive' : translations[source]
+      const title = languageRef.current === 'zh' && localized ? localized : source
+      if (document.title !== title) document.title = title
+      return true
+    }
+
     function applyLanguage(language: string) {
       languageRef.current = language
       document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en'
-      document.title = language === 'zh'
-        ? (translations[document.title] || document.title)
-        : (document.body.dataset.enTitle || document.title)
+      if (!syncPublicTitle()) {
+        document.title = language === 'zh'
+          ? (translations[document.title] || document.title)
+          : (document.body.dataset.enTitle || document.title)
+      }
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
       let node: Node | null
       while ((node = walker.nextNode())) translateNode(node, language)
@@ -110,6 +124,10 @@ export default function SiteI18n() {
       mountedRef.current = true
     }
     const timer = mountedRef.current ? window.setTimeout(reapply, 0) : (reapply(), 0)
+    const titleObserver = new MutationObserver(syncPublicTitle)
+    const titleChanges = { childList: true, characterData: true, subtree: true }
+    titleObserver.observe(document.head, titleChanges)
+    if (tripTitle) titleObserver.observe(tripTitle, titleChanges)
 
     const observer = new MutationObserver((mutations) => {
       if (languageRef.current !== 'zh') return
@@ -135,6 +153,7 @@ export default function SiteI18n() {
 
     return () => {
       window.clearTimeout(timer)
+      titleObserver.disconnect()
       observer.disconnect()
       document.removeEventListener('click', onClick)
     }

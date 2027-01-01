@@ -1,8 +1,10 @@
+import { currentCash, paymentOrderId } from './payment-history'
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { bookings, customers, overseasGuestClaims as claims, payments, pointsLedger, users } from '@/db/schema'
 import type { PaymentTransaction } from './payment-queries'
 import { reverseCompletedPoints } from './booking-lifecycle'
 import { parseMoneyMinor } from './payment-schedule'
+import { confirmedGuestAddress } from './overseas-guest-identity'
 
 // Both the account and its customer record must identify the booking address.
 // The immutable first verification survives subsequent magic-link sign-ins.
@@ -24,7 +26,8 @@ export async function claimGuestPoints(tx: PaymentTransaction, email: string, us
   for (const candidate of pending) {
     const [row] = await tx.select({ booking: bookings, claim: claims }).from(bookings)
       .innerJoin(claims, eq(claims.bookingId, bookings.id))
-      .where(and(eq(bookings.id, candidate.id), isNull(bookings.customerId), eq(bookings.status, 'completed'),
+      .where(and(eq(bookings.id, candidate.id), eq(bookings.guestEmail,email), isNull(bookings.customerId), eq(bookings.status, 'completed'),
+        confirmedGuestAddress(sql`${bookings.id}`, sql`${bookings.guestEmail}`),
         sql`${claims.deadline} >= ${matches[0].verified.toISOString()}::timestamptz`)).for('update', { of: bookings })
     if (!row) continue
     const { booking, claim } = row
@@ -33,7 +36,8 @@ export async function claimGuestPoints(tx: PaymentTransaction, email: string, us
       customerId, bookingId: booking.id, type: 'earned', points: claim.points, rmAmount: claim.rmAmount,
       expiresAt: claim.expiresAt, createdAt: booking.completedAt!, ruleSnapshot: claim.ruleSnapshot })
     // Corrections between completion and verification use the same per-source reversal as later refunds.
-    const cash = await tx.select().from(payments).where(eq(payments.bookingId, booking.id)).orderBy(payments.verifiedAt, payments.id)
+    const cash = await tx.select().from(payments).where(and(eq(payments.bookingId, booking.id), currentCash('overseas', payments.id)))
+      .orderBy(payments.verifiedAt, paymentOrderId, payments.id)
     const refunded = new Map<string, number>()
     for (const refund of cash) {
       if (refund.kind !== 'refund' || !refund.verifiedAt || !refund.sourcePaymentId) continue

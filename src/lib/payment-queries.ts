@@ -1,3 +1,4 @@
+import { currentCash, paymentOrderId } from './payment-history'
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { transactionDb } from '@/db'
 import { bookings, bookingStages, customers, paymentAllocations, payments, trips } from '@/db/schema'
@@ -45,7 +46,8 @@ export async function readLockedPaymentFacts(tx: PaymentTransaction, headers: Su
   const sourceBalances=new Map<string,ReturnType<typeof remainingSources>>()
   const ids = headers.map(row => row.id)
   if (!ids.length) return { inputs, summaries, sourceBalances, payments: [] as (typeof payments.$inferSelect)[] }
-  const receiptRows = await tx.select().from(payments).where(inArray(payments.bookingId, ids)).orderBy(payments.verifiedAt, payments.id)
+  const receiptRows = await tx.select().from(payments).where(and(inArray(payments.bookingId, ids), currentCash('overseas', payments.id)))
+    .orderBy(payments.verifiedAt, paymentOrderId, payments.id)
   const stageRows = await tx.select().from(bookingStages).where(inArray(bookingStages.bookingId, ids)).orderBy(bookingStages.position)
   const receiptIds = receiptRows.map(row => row.id)
   const allocationRows = receiptIds.length ? await tx.select().from(paymentAllocations).where(inArray(paymentAllocations.paymentId, receiptIds)) : []

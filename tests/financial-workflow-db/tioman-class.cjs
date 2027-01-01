@@ -51,6 +51,32 @@ test('a paid-in-full original student is owed RM300 and keeps their payment hist
   })
 })
 
+test('a third deposit leaves completed fees and individual invoices intact', async () => {
+  await classFixture(async ({ tx, activityId, students, pay, account, version }) => {
+    await pay([[0,170000],[1,170000]])
+    const { recordTiomanOutcome } = require('../../src/lib/tioman-payment-actions.ts')
+    for (const participantId of students.slice(0,2)) {
+      const result = await recordTiomanOutcome(form({
+        activityId, participantId, expectedVersion:await version(), mutationKey:randomUUID(),
+        outcome:'complete', attendanceConfirmed:'on',
+      }))
+      assert.equal(result.status,'saved',JSON.stringify(result))
+    }
+    const documents = () => tx.select({snapshot:schema.tiomanOutcomes.documentSnapshot})
+      .from(schema.tiomanOutcomes).where(eq(schema.tiomanOutcomes.activityId,activityId)).orderBy(schema.tiomanOutcomes.id)
+    const before = await documents()
+    assert.equal(before.length,2)
+    assert.deepEqual(before.map(d=>d.snapshot.totalMinor),[170000,170000])
+    await pay([[2,70000]])
+    for (const i of [0,1]) {
+      const original = await account(i)
+      assert.equal(original.feeMinor,170000)
+      assert.equal(original.refundDueMinor,0)
+    }
+    assert.deepEqual(await documents(),before)
+  })
+})
+
 test('a payer receipt exposes only the funded names and amounts to its verified owner or Iris', async () => {
   await classFixture(async ({ tx, pay, students }) => {
     const verified = randomUUID(),
@@ -542,12 +568,17 @@ test('completion records only the named diver’s optional email and commits val
       const bad = await outcome(form({ ...first, participantEmail: 'not-an-email' }))
       assert.deepEqual(bad, { status: 'invalid', field: 'participantEmail' })
       assert.equal(await readTiomanCompletion(tx, students[0]), null)
-      const fresh = { ...first, participantEmail: '  own@example.com  ' }
+      const fresh = { ...first, participantEmail: '  own@example.com  ', confirmedParticipantEmail:'own@example.com' }
+      for (const confirmedParticipantEmail of ['', 'stale@example.com']) {
+        assert.equal((await outcome(form({...fresh, confirmedParticipantEmail}))).field,'confirmedParticipantEmail')
+        assert.equal(await readTiomanCompletion(tx,students[0]),null)
+      }
       const original = await outcome(form(fresh))
       assert.equal(original.status, 'saved')
       assert.deepEqual(await outcome(form(fresh)), original)
       assert.equal((await outcome(form({ ...fresh, participantEmail: 'different@example.com' }))).field, 'mutationKey')
-      assert.equal((await outcome(form({ ...(await make(1)), participantEmail: '' }))).status, 'saved')
+      assert.equal((await outcome(form({ ...(await make(1)), participantEmail: '' }))).field, 'confirmedParticipantEmail')
+      assert.equal((await outcome(form({ ...(await make(1)), confirmedParticipantEmail:'prior@example.com' }))).status, 'saved')
       assert.equal((await outcome(form(await make(2)))).status, 'saved')
       const facts = await Promise.all(students.map((id) => readTiomanCompletion(tx, id)))
       assert.deepEqual(

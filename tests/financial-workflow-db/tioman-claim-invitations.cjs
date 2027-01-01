@@ -25,6 +25,7 @@ async function completion(f, email) {
     activityId: f.activityId,
     participantId: id,
     participantEmail: email,
+    confirmedParticipantEmail: email,
     expectedVersion: await f.version(),
     mutationKey: randomUUID(),
     outcome: 'complete',
@@ -85,6 +86,7 @@ test('ambiguous roster email is held until corrected, and the old invitation can
           activityId: f.activityId,
           expectedVersion: await f.version(),
           participantEmail: email,
+          confirmedParticipantEmail: email,
         }),
       )
     assert.equal((await correct(corrected)).status, 'saved')
@@ -108,7 +110,7 @@ test('ambiguous roster email is held until corrected, and the old invitation can
   })
 })
 
-test('interrupted delivery reuses the frozen payload and provider key; automatic replay stops once the key expires', async () => {
+test('interrupted delivery never replays even within the provider key lifetime', async () => {
   await classFixture(async (f) => {
     const { id, read, attempts } = await completion(f, 'guest@example.com')
     const original = (await read()).claimInvitation
@@ -122,9 +124,9 @@ test('interrupted delivery reuses the frozen payload and provider key; automatic
       .where(sql`${auditLog.meta}->>'invitationId' = ${id}`)
     const previousAttempt = Date.now() - 120000
     await set({ ...original, status: 'sending', attemptedAt: previousAttempt, firstAttemptAt: previousAttempt })
-    assert.equal(await deliverTiomanClaimInvitation(id), 'done')
+    assert.equal(await deliverTiomanClaimInvitation(id), 'unavailable')
     const recovered = (await read()).claimInvitation
-    assert.equal(recovered.status, 'suppressed')
+    assert.equal(recovered.status, 'sending')
     assert.equal(recovered.key, original.key)
     assert.equal(recovered.firstAttemptAt, previousAttempt)
     assert.deepEqual(recovered.payload, original.payload)
@@ -135,7 +137,33 @@ test('interrupted delivery reuses the frozen payload and provider key; automatic
       firstAttemptAt: Date.now() - 86400001,
     })
     assert.equal(await deliverTiomanClaimInvitation(id), 'unavailable')
-    assert.equal((await read()).claimInvitation.status, 'uncertain')
-    assert.equal((await attempts()).length, 2)
+    assert.equal((await read()).claimInvitation.status, 'sending')
+    assert.equal(await resendTiomanClaimInvitation(id, original.key), 'unavailable')
+    assert.equal((await attempts()).length, 1)
+  })
+})
+
+test('mocked Tioman receipt, invoice and claim use one budget entry per submission', async t => {
+  await classFixture(async f => {
+    t.diagnostic('Rollback activity ' + f.activityId)
+    const env = process.env
+    const requests = []
+    t.mock.method(global,'fetch',async (url,init) => {
+      requests.push({url,body:JSON.parse(init.body)})
+      return Response.json({messageId:'mock'},{status:201})
+    })
+    try {
+      process.env = {...env,OKIM_DISABLE_EMAILS:'0',IRIS_DOCUMENT_EMAIL:'iris@example.com',
+        BREVO_API_KEY:'mock',BREVO_FROM_EMAIL:'sender@example.com'}
+      const email = f.students[0] + '@example.com'
+      const {read,replay} = await completion(f,email)
+      assert.equal((await read()).claimInvitation.status,'accepted')
+      await replay()
+      assert.equal(requests.length,3)
+      assert.ok(requests.every(r=>r.url==='https://api.brevo.com/v3/smtp/email'))
+      assert.deepEqual(requests.map(r=>r.body.to[0].email).sort(),[email,'iris@example.com','iris@example.com'].sort())
+      assert.deepEqual((await f.client.query("select meta->>'kind' as kind from audit_log where action in ('invitation_mail_attempt','transactional_mail_attempt') order by kind")).rows.map(r=>r.kind),
+        ['invite','tioman_document','tioman_document'])
+    } finally { process.env=env }
   })
 })

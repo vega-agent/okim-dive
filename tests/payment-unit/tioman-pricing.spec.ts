@@ -42,6 +42,14 @@ test('the third verified deposit reprices each qualified diver and leaves actual
   expect(prospectiveTierMinor(tiers, 5)).toBeNull()
   expect(prospectiveTierMinor(null, 2)).toBeNull()
 })
+
+test('a late third deposit cannot change two completed fees or create new refunds', () => {
+  const group = people.map((p,i) => i === 2 ? p : {
+    ...p, attendanceState:'completed', settledOnce:true, netReceivedMinor:170000,
+  })
+  expect(previewTiomanReprice(tiers,group,{kind:'join'}).map(p=>[p.afterFeeMinor,p.refundDueMinor]))
+    .toEqual([[170000,0],[170000,0],[140000,0]])
+})
 test('withdrawal previews both smaller-group choices and preserves a previously settled fee', () => {
   const repriced = people.map((p) => ({ ...p, feeMinor: 140000, depositMinor: 70000 }))
   const released = { kind: 'withdraw' as const, participantId: 'C' }
@@ -51,6 +59,13 @@ test('withdrawal previews both smaller-group choices and preserves a previously 
   expect(previewTiomanReprice(tiers, repriced, { ...released, rate: 'keep' }).map((p) => p.afterFeeMinor)).toEqual([
     140000, 140000,
   ])
+})
+
+test('withdrawing an unpaid diver does not preview a tier change the server will skip', () => {
+  const unpaid = { ...people[1], depositQualified: false, netReceivedMinor: 0, settledOnce: false }
+  for (const rate of ['tier', 'keep'] as const) {
+    expect(previewTiomanReprice(tiers, [people[0], unpaid], { kind: 'withdraw', participantId:'B', rate })).toEqual([])
+  }
 })
 
 test('the class tier applies only to the course fee when a diver has a charged lesson', () => {

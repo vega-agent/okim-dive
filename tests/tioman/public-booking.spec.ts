@@ -1,4 +1,4 @@
-import { acceptBookingPolicy } from '../support/accept-booking-policy.mjs'
+import { acceptBookingPolicy, acceptBookingPrivacy } from '../support/accept-booking-policy.mjs'
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
@@ -65,9 +65,31 @@ for (const locale of ['en','zh']) for (const width of [390,1280]) {
       await page.locator('#email').fill(email)
       await page.locator('#interest').selectOption('general-question')
       await page.locator('#message').fill('Is there a suitable course?')
+      const tripsLink = page.locator(width === 390 ? '.mobile-nav a[href="/trips"]' : '.nav-menu a[href="/trips"]')
+      await page.locator('[name=consent]').check()
+      await tripsLink.click()
+      await page.waitForURL('**/trips')
+      // Following a separate enquiry link must not import the original draft.
+      await page.locator('[data-trip-id="tioman-on-request"]').click()
+      await page.locator('.trip-dialog-footer a').click()
+      await expect(page.locator('#interest')).toHaveValue('trip-tioman-island')
+      await expect(page.locator('#message')).toHaveValue('')
+      await page.goBack()
+      await page.waitForURL('**/trips')
+      await page.goBack()
+      await expect(page.locator('#message')).toHaveValue('Is there a suitable course?')
+      await expect(page.locator('#name')).toHaveValue('Guest diver')
+      await expect(page.locator('#email')).toHaveValue(email)
+      await expect(page.locator('#interest')).toHaveValue('general-question')
+      await expect(page.locator('[name=consent]')).not.toBeChecked()
       await page.locator('[name=consent]').check()
       await page.locator('.contact-form button[type=submit]').click()
       await expect(page.locator('.form-success')).toBeVisible()
+      await tripsLink.click()
+      await page.waitForURL('**/trips')
+      await page.goBack()
+      await expect(page.locator('#message')).toHaveValue('')
+      await expect(page.locator('#email')).toHaveValue('')
       const row = (await pool.query('select interest_detail,locale from inquiries where email=$1',[email])).rows
       expect(row).toEqual([{interest_detail:'general-question',locale}])
     } finally {
@@ -92,7 +114,7 @@ test('legacy checkout is closed, its receipt survives and an ordinary departure 
       values ('TRP-004',$2,'Past Tioman sample','往期刁曼岛示例','historical_demo',true,true,'open',1200,360,current_date+20,current_date+40,current_date+43,4,'MYR'),
       ($1,$1,'Sipadan scheduled departure','西巴丹定期行程','scheduled',false,true,'open',1200,360,current_date+20,current_date+40,current_date+43,4,'SGD')`,[id,retired])
     await tx.query("insert into trip_deposits(id,trip_id,sort,amount,due_date,due_days) values ($1,'TRP-004',0,360,current_date+10,30),($2,$3,0,360,current_date+10,30)",[id+'-old',id+'-new',id])
-    for (const kind of ['refund','terms']) await tx.query('insert into policy_versions(id,kind,version,body_en,body_zh) values($1,$2,999,$3,$4)',[id+kind,kind,'Fixture policy','测试条款'])
+    for (const kind of ['refund','terms', 'privacy']) await tx.query('insert into policy_versions(id,kind,version,body_en,body_zh) values($1,$2,999,$3,$4)',[id+kind,kind,'Fixture policy','测试条款'])
     await tx.query('commit')
     fixturesCreated = true
     await page.goto('/trips')
@@ -142,6 +164,7 @@ test('legacy checkout is closed, its receipt survives and an ordinary departure 
     await expect(page.locator('[name=insurance]')).toHaveCount(0)
     await page.locator('[name=medical]').check()
     await acceptBookingPolicy(page)
+    await acceptBookingPrivacy(page)
     await page.locator('[name=accept_deposits]').check()
     // A fully valid booking form can outlive its offer. Recheck inside the reservation transaction.
     await tx.query("update trips set sales_mode='historical_demo' where id=$1",[id])
@@ -176,7 +199,7 @@ test('legacy checkout is closed, its receipt survives and an ordinary departure 
         }
         await tx.query('delete from trip_deposits where trip_id=any($1)',[ids])
         await tx.query('delete from trips where id=any($1)',[ids])
-        await tx.query('delete from policy_versions where id=any($1)',[[id+'terms',id+'refund']])
+        await tx.query('delete from policy_versions where id=any($1)',[[id+'terms',id+'refund',id+'privacy']])
         await tx.query('commit')
       }
     } finally { tx.release();await pool.end();await viewer?.cleanup() }

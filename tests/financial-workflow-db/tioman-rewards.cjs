@@ -15,6 +15,7 @@ async function complete(f, index = 0, extra = {}) {
       outcome: 'complete',
       attendanceConfirmed: 'on',
       mutationKey: randomUUID(),
+      confirmedParticipantEmail: extra.participantEmail ?? '',
       ...extra,
     }),
   )

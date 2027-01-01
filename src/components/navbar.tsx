@@ -36,11 +36,13 @@ export default function Navbar() {
           <ul className="nav-menu" id="primary-navigation">
             {links.map((link) => (
               <li key={link.href}>
-                <Link href={link.href} className={`nav-link${pathname === link.href ? ' active' : ''}`}>{link.label}</Link>
+                <Link href={link.href} aria-current={pathname === link.href ? 'page' : undefined}
+                  className={`nav-link${pathname === link.href ? ' active' : ''}`}>{link.label}</Link>
               </li>
             ))}
             <li>
-              <Link href="/myokim" prefetch={false} className={`nav-link nav-link-my${pathname === '/myokim' ? ' active' : ''}`}>My Okim</Link>
+              <Link href="/myokim" prefetch={false} aria-current={pathname === '/myokim' ? 'page' : undefined}
+                className={`nav-link nav-link-my${pathname === '/myokim' ? ' active' : ''}`}>My Okim</Link>
             </li>
           </ul>
           <button className="lang-toggle" type="button" data-lang-toggle aria-pressed="false" aria-label="切换到简体中文">中文</button>

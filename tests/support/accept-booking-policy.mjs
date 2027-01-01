@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 export async function acceptBookingPolicy(page, { viaButton = false, refund = /\S/, terms = /\S/ } = {}) {
   const checkbox = page.locator('[name=accept_policy]')
   const opener = viaButton ? page.locator('#booking-policies') : checkbox
-  const dialog = page.locator('.booking-policy-dialog')
+  const dialog = page.locator('#booking-policy-dialog')
   await expect(checkbox).not.toBeChecked()
   await opener.click()
   await expect(dialog).toBeVisible()
@@ -19,4 +19,10 @@ export async function acceptBookingPolicy(page, { viaButton = false, refund = /\
   await expect(dialog).toBeHidden()
   await expect(checkbox).toBeChecked()
   await expect(opener).toBeFocused()
+}
+
+export async function acceptBookingPrivacy(page) {
+  const choice = page.locator('[name=accept_privacy]')
+  await expect(choice).not.toBeChecked()
+  await choice.check()
 }

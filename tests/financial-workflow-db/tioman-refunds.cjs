@@ -33,6 +33,7 @@ test('two payers fund one diver: partial refunds reconcile by source and seriali
   const activityId = randomUUID(),
     participantId = randomUUID(),
     other = randomUUID()
+  console.log('Fixture actor and activity', actor, activityId)
   const bankDate = '2025-01-01'
   const form = (values) => {
     const form = new FormData()
@@ -70,6 +71,7 @@ test('two payers fund one diver: partial refunds reconcile by source and seriali
           payerName: 'Sponsor ' + i,
           payerPhone: 'Test',
           reference: randomUUID(),
+          receivingAccount: 'Main', bankId: randomUUID(),
           total: amount,
           allocations: JSON.stringify([{ participantId, amount }]),
         }),
@@ -218,6 +220,7 @@ test('two payers fund one diver: partial refunds reconcile by source and seriali
       await client.query('DELETE FROM tioman_participants WHERE activity_id=$1', [activityId])
       await client.query('DELETE FROM tioman_parties WHERE activity_id=$1', [activityId])
       await client.query('DELETE FROM tioman_activities WHERE id=$1', [activityId])
+      await client.query('DELETE FROM audit_log WHERE actor_user_id=$1', [actor])
       await client.query('DELETE FROM users WHERE id=$1', [actor])
       await client.query('COMMIT')
     } catch (e) {

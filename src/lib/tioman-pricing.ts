@@ -8,6 +8,7 @@ export type PricingParticipant = {
   netReceivedMinor: number
   depositQualified: boolean
   settledOnce: boolean
+  attendanceState?: string
   active: boolean
 }
 export type TiomanRosterChange = { kind: 'join' } | { kind: 'withdraw'; participantId: string; rate: 'keep' | 'tier' }
@@ -22,13 +23,17 @@ export function previewTiomanReprice(
   participants: PricingParticipant[],
   change: TiomanRosterChange,
 ) {
+  // Only a qualifying deposit can have contributed to the group's price tier.
+  if (change.kind === 'withdraw' && !participants.some(p => p.id === change.participantId && p.depositQualified))
+    return []
   const roster = participants.filter(
     (p) => p.active && p.depositQualified && (change.kind !== 'withdraw' || p.id !== change.participantId),
   )
   const tier = prospectiveTierMinor(tiers, roster.length)
   return roster.map((person) => {
     let afterFeeMinor = person.feeMinor
-    if (tier !== null && !(change.kind === 'withdraw' && change.rate === 'keep')) {
+    // Completed divers still count toward the tier, but their invoice is final.
+    if (person.attendanceState !== 'completed' && tier !== null && !(change.kind === 'withdraw' && change.rate === 'keep')) {
       // An arrival can lower an agreed fee. Only an explicit withdrawal
       // decision can raise it, and a previously settled fee is protected.
       afterFeeMinor = change.kind === 'join' || person.settledOnce ? Math.min(tier, person.feeMinor) : tier

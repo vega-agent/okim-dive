@@ -67,9 +67,9 @@ export default async function MyOkimPage({searchParams}:{searchParams:Promise<{r
   // view time so late bookers see earlier matching messages. Zero emails.
   const [messageRows, readRows] = await Promise.all([
     tripIds.length ? db.select().from(tripMessages).where(and(inArray(tripMessages.tripId, tripIds), isNull(tripMessages.deletedAt))).orderBy(desc(tripMessages.publishedAt)) : Promise.resolve([]),
-    db.select({ messageId: messageReads.messageId }).from(messageReads).where(eq(messageReads.customerId, customerId)),
+    db.select({ messageId: messageReads.messageId, seenAt:messageReads.seenAt }).from(messageReads).where(eq(messageReads.customerId, customerId)),
   ])
-  const seenSet = new Set(readRows.map(r => r.messageId))
+  const lastSeen = new Map(readRows.map(r => [r.messageId, r.seenAt.getTime()]))
   const tripById = new Map(tripRows.map(t => [t.id, t]))
   const invoiceByBooking = new Map(invoiceRows.map(i => [i.bookingId, i]))
 
@@ -125,7 +125,8 @@ export default async function MyOkimPage({searchParams}:{searchParams:Promise<{r
             subjectEn: m.subjectEn, subjectZh: m.subjectZh,
             bodyEn: m.bodyEn, bodyZh: m.bodyZh,
             publishedAt: m.publishedAt.toISOString(),
-            seen: seenSet.has(m.id),
+            version: m.updatedAt.toISOString(),
+            seen: (lastSeen.get(m.id) ?? 0) >= m.updatedAt.getTime(),
           })),
         receipts: paymentRows
           .filter(p => p.bookingId === b.id && p.receiptNo && p.verifiedAt && p.receiptSnapshot)

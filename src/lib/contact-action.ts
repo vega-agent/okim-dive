@@ -25,7 +25,8 @@ export async function submitInquiry(formData: FormData): Promise<InquiryResult> 
   const email = text(formData, 'email', 200)
   const message = text(formData, 'message', 5000)
   const interestRaw = formData.get('interest')
-  const consent = formData.get('consent') === 'on'
+  const choices = formData.getAll('consent')
+  const consent = choices.length === 1 && choices[0] === 'on'
 
   if (!name || !EMAIL_RE.test(email) || !message || typeof interestRaw !== 'string' || !consent) {
     return { status: 'error' }

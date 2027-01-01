@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
+import { publicTripFilter } from './public-trip-filter'
 import {
   customers,
   registrationChallenges,
@@ -161,11 +162,11 @@ export async function redeemVerification(
   let destination = challenge.destination
   if (destination.startsWith('/book/')) {
     const [trip] = await tx
-      .select({ published: trips.published })
+      .select({ id: trips.id })
       .from(trips)
-      .where(eq(trips.slug, destination.slice(6)))
+      .where(and(eq(trips.slug, destination.slice(6)), publicTripFilter()))
       .limit(1)
-    if (!trip?.published) destination = '/myokim?registration=trip-unavailable'
+    if (!trip) destination = '/myokim?registration=trip-unavailable'
   }
   const tokenDigest = digest(token + secret)
   await tx

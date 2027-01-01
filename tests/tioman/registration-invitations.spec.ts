@@ -49,7 +49,7 @@ for (const width of [390, 1280])
             'insert into trip_deposits(id,trip_id,sort,amount,due_date,due_days) values ($1,$1,0,300,current_date+10,30)',
             [slug],
           )
-          for (const kind of ['refund', 'terms'])
+          for (const kind of ['refund', 'terms', 'privacy'])
             await pool.query(
               'insert into policy_versions(id,kind,version,body_en,body_zh) values ($1,$2,991,$3,$4)',
               [slug + kind, kind, 'Fixture policy', '测试条款'],
@@ -119,7 +119,7 @@ for (const width of [390, 1280])
         await diver.close()
         await pool.query('delete from trip_deposits where trip_id=$1', [slug])
         await pool.query('delete from trips where id=$1', [slug])
-        await pool.query('delete from policy_versions where id=any($1)', [[slug + 'refund', slug + 'terms']])
+        await pool.query('delete from policy_versions where id=any($1)', [[slug + 'refund', slug + 'terms', slug + 'privacy']])
         await pool.query('delete from verification_tokens where identifier=$1', [email])
         await pool.query('delete from sessions where "userId" in (select id from users where email=$1)', [email])
         await pool.query('delete from registration_joins where user_id in (select id from users where email=$1)', [

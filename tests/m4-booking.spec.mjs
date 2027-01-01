@@ -1,14 +1,12 @@
-import { acceptBookingPolicy } from './support/accept-booking-policy.mjs'
+import { acceptBookingPolicy, acceptBookingPrivacy } from './support/accept-booking-policy.mjs'
 import { scheduledTripTest } from './support/scheduled-trip.mjs'
 import { expect } from '@playwright/test';
 import { config } from 'dotenv';
 import { neon } from '@neondatabase/serverless';
 import { createHash, randomUUID } from 'node:crypto';
 
-// M4 booking flow E2E. Email delivery itself was verified against real Resend
-// (test sends to the owner inbox); here the magic-link CALLBACK is exercised by
-// inserting a known verification token (Auth.js stores sha256(token+secret))
-// and opening the real callback URL — no test backdoors in app code.
+// Insert a known verification token and open the existing Auth.js callback.
+// This test requires email suppression.
 config({ path: '.env.local' });
 const sql = neon(process.env.DATABASE_URL);
 const test = scheduledTripTest(sql, {requireSuppressedEmail:true});
@@ -38,6 +36,7 @@ async function fillDeclarations(page, { name = 'M4 E2E Diver', zh = false } = {}
   await page.fill('#b-emergency-name', 'Emergency Contact');
   await page.fill('#b-emergency-phone', '+60 12 000 0000');
   await page.fill('#b-dob', '1990-05-15');
+  await acceptBookingPrivacy(page);
   await acceptBookingPolicy(page, { viaButton: true, refund: zh ? /退款/ : /refund/i });
   await page.check('input[name="accept_deposits"]');
 }
@@ -88,10 +87,6 @@ test('full booking journey: magic-link sign-in, declarations, reservation and co
   try {
     await page.goto(`/book/${tripSlug}`);
     await expect(page.locator('#guest-email')).toBeVisible();
-    // Email-budget (owner-approved 2026-11-21): the EN success path + real Resend
-    // send is covered by the rl-ok desktop canary (tests/rate-limit.spec.mjs).
-    // Here we sign in via the token-insert callback (zero sends) and use the
-    // fallback setup card, keeping the suite inside the free-tier daily quota.
     await signInViaCallback(page, email, `/book/${tripSlug}`);
     await completeSetup(page, email);
     await expect(page.locator('#b-name')).toBeVisible();

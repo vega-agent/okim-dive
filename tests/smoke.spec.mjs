@@ -33,6 +33,38 @@ for (const route of routes) {
   });
 }
 
+test('course and About illustrations load at card size without downloading the original PNGs', async ({ page }) => {
+  const originals = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (/^\/assets\/images\/(course-(open-water|advanced-open-water|scuba-refresher)|about-(mission|values|promise))\.png$/.test(path)) {
+      originals.push(path);
+    }
+  });
+
+  const side = await page.evaluate(() => 117 * window.devicePixelRatio);
+  for (const [route, selector] of [['/courses', '.course-icon img'], ['/about', '.principle-graphic img']]) {
+    await page.goto(route);
+    const icons = page.locator(selector);
+    await expect(icons).toHaveCount(3);
+    for (const icon of await icons.all()) {
+      await icon.scrollIntoViewIfNeeded();
+      // naturalWidth reports CSS pixels for responsive sources. Inspect the decoded file.
+      const pixels = await icon.evaluate(async image => {
+        await image.decode();
+        const bitmap = await createImageBitmap(image);
+        const dimensions = [bitmap.width, bitmap.height];
+        bitmap.close();
+        return dimensions;
+      });
+      expect(pixels).toEqual([side, side]);
+      await expect(icon).toHaveCSS('width', '117px');
+      await expect(icon).toHaveCSS('height', '117px');
+    }
+  }
+  expect(originals).toEqual([]);
+});
+
 test('homepage actions clear the mobile bar in both languages', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium-mobile');
   await page.goto('/');

@@ -1,11 +1,15 @@
 'use server'
+import { appendBookingCredit } from './overseas-corrections'
+import { currentCash } from './payment-history'
 
 import { queueGuestDocument, deliverGuestMail } from './overseas-guest-mail'
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { transactionDb } from '@/db'
-import { auditLog, bookings, paymentAllocations, paymentClaims, payments } from '@/db/schema'
+import { auditLog, bookings, payments } from '@/db/schema'
+import { checkCredit, evidenceKey, InvalidEvidence, linkReceipt, lockEvidence, parseEvidence, retiredCash, saveEvidence, type EvidenceConflict } from './payment-evidence'
+import { requireLinkedRosterOwner } from './tioman-roster-owner'
 import { requireInstructor } from './portal-actions'
 import { lockPaymentBooking, readLockedPaymentFacts } from './payment-queries'
 import { parseMoneyMinor, previewPayment, summarizeBooking, type BookingPaymentSummary, type CancellationKind } from './payment-schedule'
@@ -13,9 +17,31 @@ import { parseMoneyMinor, previewPayment, summarizeBooking, type BookingPaymentS
 import { activeBookingStatuses, calendarDay, cancelLockedBooking, refundLockedBooking, uuidKey, type MutationResult } from './booking-lifecycle'
 
 export type PaymentActionResult =
-  | { status: 'saved'; paymentId: string; receiptUrl: string; summary: BookingPaymentSummary }
+  | { status: 'saved'; paymentId: string; receiptUrl: string; summary: BookingPaymentSummary; mailUnconfirmed?: boolean }
+  | EvidenceConflict
   | { status: 'stale'; summary: BookingPaymentSummary }
   | { status: 'error'; messageKey: 'forbidden' | 'invalid' | 'key_reused' | 'closed' | 'excess' | 'unavailable' }
+
+export async function linkPaymentEvidence(form: FormData) {
+  const actor = await requireInstructor()
+  if (!transactionDb) throw Error('Database unavailable')
+  const flow = form.get('flow')
+  const receiptId = form.get('receiptId')
+  if ((flow !== 'overseas' && flow !== 'tioman') || typeof receiptId !== 'string' || !receiptId)
+    return {status:'invalid' as const}
+  try {
+    const result = await transactionDb.transaction(async tx => {
+      await lockEvidence(tx)
+      await requireLinkedRosterOwner(tx,true,actor)
+      return linkReceipt(tx,actor,flow,receiptId,parseEvidence(form))
+    })
+    if (result.status === 'linked') revalidatePath('/portal')
+    return result
+  } catch (error) {
+    if (error instanceof InvalidEvidence) return {status:'invalid' as const}
+    throw error
+  }
+}
 
 export async function recordBookingPayment(form: FormData): Promise<PaymentActionResult> {
   let actor: string
@@ -37,15 +63,21 @@ export async function recordBookingPayment(form: FormData): Promise<PaymentActio
   let tripSlug: string | undefined
   let result: PaymentActionResult
   try {
+    const evidence = parseEvidence(form)
+    const distinctFrom = String(form.get('distinctFrom') ?? '') || null
     result = await transactionDb.transaction(async (tx): Promise<PaymentActionResult> => {
+      await lockEvidence(tx)
       // Different bookings can receive the same forged key concurrently. Protect its global namespace as well.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'payment:' + key},0))`)
       const auditId = 'record-payment-' + key
       const [previous] = await tx.select().from(auditLog).where(eq(auditLog.id, auditId))
       if (previous) {
         const meta = previous.meta
-        if (!meta || previous.entityId !== bookingId || meta.amountMinor !== amountMinor || meta.paidOn !== paidOn) return { status: 'error', messageKey: 'key_reused' }
+        if (!meta || previous.actorUserId !== actor || previous.entityId !== bookingId || meta.amountMinor !== amountMinor ||
+            meta.paidOn !== paidOn || meta.expectedRevision !== Number(revision) || meta.evidenceKey !== evidenceKey(evidence) ||
+            (meta.distinctFrom ?? null) !== distinctFrom) return { status: 'error', messageKey: 'key_reused' }
         const paymentId = String(meta.paymentId)
+        if (await retiredCash(tx,'overseas',paymentId)) return {status:'already_recorded'}
         return { status: 'saved', paymentId, receiptUrl: '/receipt/' + paymentId, summary: meta.summaryAfter as BookingPaymentSummary }
       }
       const locked = await lockPaymentBooking(tx, bookingId)
@@ -60,39 +92,30 @@ export async function recordBookingPayment(form: FormData): Promise<PaymentActio
           !['awaiting_deposit','payment_claimed','deposit_verified','confirmed'].includes(booking.status)) return { status: 'error', messageKey: 'closed' }
       if (paidOn > input.today) return { status: 'error', messageKey: 'invalid' }
       if (amountMinor > before.outstandingMinor) return { status: 'error', messageKey: 'excess' }
+      const conflict = await checkCredit(tx,actor,evidence,{currency:booking.currency,amountMinor,day:paidOn,reference:bookingId,distinctFrom})
+      if (conflict) return conflict
       const { allocations } = previewPayment(before, amountMinor)
       const claimId = randomUUID()
       const paymentId = 'PAY-' + claimId
       const now = new Date()
-      const pieces = allocations.map(piece => {
-        const stage = before.stages.find(s => s.id === piece.stageId)!
-        return { ...piece, position: stage.position, kind: stage.kind }
-      })
       const summary = summarizeBooking({ ...input, revision: before.revision + 1,
         allocations: input.allocations.concat(allocations.map(a => ({ ...a, paymentId, direction: 'received' }))) })
-      const amount = (amountMinor / 100).toFixed(2)
-      const hasFinal = pieces.some(p => p.kind === 'final')
-      const kind = hasFinal ? (pieces.some(p => p.kind === 'deposit') ? 'full' : 'balance') : 'deposit'
-      const receiptSnapshot = { schemaVersion: 1, provenance: 'recorded', bookingId, customerName: locked.customerName, currency: booking.currency, amountMinor, kind: 'received',
-        paidOn, recordedAt: now.toISOString(), allocations: pieces, grossReceivedMinor: summary.grossReceivedMinor,
-        refundedMinor: summary.refundedMinor, netReceivedMinor: summary.netReceivedMinor, outstandingMinor: summary.outstandingMinor }
-      if (!(Number(trip.rmRate) > 0)) throw new Error('Invalid snapshotted RM conversion')
-      await tx.insert(paymentClaims).values({ id: claimId, bookingId, amount, currency: booking.currency, paidOn: date,
-        reference: bookingId, recordedBy: actor, operationKey: key, kind, status: 'verified', submittedAt: now })
-      await tx.insert(payments).values({ id: paymentId, bookingId, claimId, amount, currency: booking.currency, kind, rmRate: trip.rmRate,
-        rmAmount: sql`round(${amount}::numeric * ${trip.rmRate}::numeric,2)`, verifiedBy: actor, verifiedAt: now, receiptNo: 'RCT-' + claimId,
-        operationKey: 'pay-' + key, receiptSnapshot })
-      await tx.insert(paymentAllocations).values(allocations.map(a => ({ paymentId, stageId: a.stageId, amount: (a.amountMinor / 100).toFixed(2) })))
+      await appendBookingCredit(tx, actor, booking, { bookingId, customerName: locked.customerName, amountMinor, paidOn,
+        recordedAt: now.toISOString(), rmRate: trip.rmRate, allocations, summary }, key, claimId)
       const status = summary.stages[0].outstandingMinor === 0 ? 'confirmed' : booking.status
       await tx.update(bookings).set({ status, paymentRevision: summary.revision, holdExpiresAt: null }).where(eq(bookings.id, bookingId))
+      await saveEvidence(tx,actor,'overseas',paymentId,evidence,distinctFrom)
       await tx.insert(auditLog).values({ id: auditId, actorUserId: actor, entity: 'booking', entityId: bookingId, action: 'booking_payment_recorded',
-        meta: { paidOn, amountMinor, paymentId, claimId, summaryAfter: summary } })
+        meta: { paidOn, amountMinor, paymentId, claimId, summaryAfter: summary, expectedRevision:Number(revision), evidenceKey:evidenceKey(evidence), distinctFrom } })
       await queueGuestDocument(tx, booking, summary, paymentId)
       return { status: 'saved', paymentId, receiptUrl: '/receipt/' + paymentId, summary }
     })
-  } catch { return { status: 'error', messageKey: 'unavailable' } }
+  } catch (error) { return { status: 'error', messageKey: error instanceof InvalidEvidence ? 'invalid' : 'unavailable' } }
   if (result.status === 'saved') {
-    await deliverGuestMail('receipt:' + result.paymentId)
+    // The payment and its queued receipt have committed. Preserve that outcome
+    // if the separate delivery attempt cannot even update the mail queue.
+    try { if (await deliverGuestMail('receipt:' + result.paymentId) === 'unconfirmed') result.mailUnconfirmed = true }
+    catch { result.mailUnconfirmed = true }
     for (const path of ['/portal', '/myokim', '/invoice/' + bookingId, result.receiptUrl]) revalidatePath(path)
     if (tripSlug) revalidatePath('/trips/' + tripSlug)
   }
@@ -139,7 +162,7 @@ async function refundAction(form:FormData,correction:boolean):Promise<MutationRe
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'refund:'+key},0))`)
       let id=bookingId
       if(correction){
-        const [source]=await tx.select({bookingId:payments.bookingId,kind:payments.kind}).from(payments).where(eq(payments.id,sourceId))
+        const [source]=await tx.select({bookingId:payments.bookingId,kind:payments.kind}).from(payments).where(and(eq(payments.id,sourceId),currentCash('overseas',payments.id)))
         if(!source||source.kind==='refund'||(bookingId&&source.bookingId!==bookingId))return {status:'error',messageKey:'invalid'}
         id=source.bookingId
       }

@@ -1,5 +1,7 @@
 'use client'
 
+import { CreditWarning, PaymentEvidenceFields } from './payment-evidence-fields'
+import type { EvidenceConflict } from '@/lib/payment-evidence'
 import { useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import type { TiomanActivity } from '@/lib/tioman-portal-data'
@@ -25,6 +27,9 @@ export default function TiomanPaymentForm({
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
+  const [match, setMatch] = useState<EvidenceConflict | null>(null)
+  const [checked, setChecked] = useState(false)
+  const [mailUnconfirmed, setMailUnconfirmed] = useState(false)
   const [error, setError] = useState('')
   const [receipt, setReceipt] = useState('')
   const [amounts, setAmounts] = useState<Record<string, string>>({})
@@ -33,6 +38,7 @@ export default function TiomanPaymentForm({
   const intent = useRef({ payload: '', key: '' })
   const alert = useRef<HTMLParagraphElement>(null)
   const people = activity.parties.flatMap((p) => p.participants)
+  const currentReceipt = receipt && people.some(d => d.sources.some(s => s.receiptId === receipt))
   const payable = (d: (typeof people)[number]) =>
     d.outstandingMinor > 0 &&
     (['active', 'partial_delivered'].includes(d.deliveryState) ||
@@ -80,12 +86,14 @@ export default function TiomanPaymentForm({
     setTotal(Object.values(initial)[0] || '')
     setError('')
     setReconfirm(false)
+    setMatch(null)
+    setChecked(false)
     intent.current = { payload: '', key: '' }
     setOpen(true)
   }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (pending || !valid) return
+    if (pending || !valid || (match?.status === 'possible_duplicate' && !checked)) return
     const form = new FormData(e.currentTarget)
     form.set('documentLocale', locale)
     form.set('activityId', activity.id)
@@ -94,16 +102,22 @@ export default function TiomanPaymentForm({
     const payload = JSON.stringify(Array.from(form.entries()))
     if (intent.current.payload !== payload) intent.current = { payload, key: crypto.randomUUID() }
     form.set('mutationKey', intent.current.key)
+    setError('')
     setPending(true)
     try {
       const result = await recordTiomanPayment(form)
       if (result.status === 'saved') {
         setReceipt(result.receiptId)
+        setMailUnconfirmed(Boolean(result.mailUnconfirmed))
         setOpen(false)
         router.refresh()
         return
       }
-      if (result.status === 'reconfirm') {
+      setMatch(null)
+      setChecked(false)
+      if (result.status === 'possible_duplicate' || result.status === 'legacy_match' || result.status === 'already_recorded' || result.status === 'owner_required') {
+        setMatch(result)
+      } else if (result.status === 'reconfirm') {
         setReconfirm(true)
         setError(
           t(
@@ -128,7 +142,7 @@ export default function TiomanPaymentForm({
       } else {
         setError(
           t(
-            'Check the payer details, bank date, reference and allocated amounts.',
+            'Check the payer details, bank entry, reference and allocated amounts.',
             '请核对付款人资料、到账日期、转账编号及分配金额。',
           ),
         )
@@ -136,8 +150,8 @@ export default function TiomanPaymentForm({
     } catch {
       setError(
         t(
-          'Could not confirm the save. Retry with the same transfer details.',
-          '暂时无法确认保存结果，请用相同的转账资料重试。',
+          'Payment status is unclear. Check the bank entry and receipts before retrying.',
+          '暂时无法确认保存结果，请先核对银行记录和收据。',
         ),
       )
     } finally {
@@ -154,11 +168,14 @@ export default function TiomanPaymentForm({
             {title}
           </button>
         )}
-        {receipt && (
+        {currentReceipt && (
           <a className="btn btn-secondary btn-compact" href={'/receipt/' + encodeURIComponent(receipt)}>
             {t('View receipt', '查看收据')}
           </a>
         )}
+        {currentReceipt && mailUnconfirmed && <p role="status" className="portal-warning">
+          {t('Payment saved. Check receipt delivery in Money.', '收款已保存，请到财务查看收据发送状态。')}
+        </p>}
       </div>
       <PortalDialog
         open={open}
@@ -168,7 +185,8 @@ export default function TiomanPaymentForm({
         title={title}
       >
         {open && (
-          <form className="booking-form portal-form tioman-form" onSubmit={submit}>
+          <form className="booking-form portal-form tioman-form" onSubmit={submit}
+            onChange={e => { if (e.target.name !== 'distinctFrom') { setMatch(null); setChecked(false) } }}>
             <label>
               {t('Payer name', '付款人姓名')}
               <input name="payerName" required />
@@ -201,6 +219,7 @@ export default function TiomanPaymentForm({
                 onChange={(e) => setTotal(e.target.value)}
               />
             </label>
+            <PaymentEvidenceFields locale={locale} pending={pending} />
             <fieldset className="tioman-diver span-2">
               <legend>{t('Allocate to divers (MYR)', '分配给潜水员（马币）')}</legend>
               {activity.parties.map((p) => (
@@ -255,6 +274,7 @@ export default function TiomanPaymentForm({
                 {t('I reconfirmed these places with the shop and instructor.', '我已与潜店和教练重新确认这些名额。')}
               </label>
             )}
+            {match && <CreditWarning locale={locale} conflict={match} pending={pending} checked={checked} onCheck={setChecked} />}
             {error && (
               <p className="portal-warning span-2" role="alert" tabIndex={-1} ref={alert}>
                 {error}
@@ -264,7 +284,7 @@ export default function TiomanPaymentForm({
               <button type="button" className="btn btn-secondary" disabled={pending} onClick={() => setOpen(false)}>
                 {t('Cancel', '取消')}
               </button>
-              <button className="btn btn-primary" disabled={pending || !valid}>
+              <button className="btn btn-primary" disabled={pending || !valid || (match?.status === 'possible_duplicate' && !checked)}>
                 {t('Save payment', '保存收款')}
               </button>
             </div>

@@ -82,6 +82,9 @@ export async function GET() {
 
 async function startApp() {
   const config = runConfig()
+  // Fail before building the isolated app or writing the transaction probe.
+  const preflight = await local.openTiomanLocal()
+  await preflight.end()
   const dir = await mkdtemp(join(tmpdir(),'okim-tioman-app-'))
   let child
   let stopping = false
@@ -105,7 +108,9 @@ async function startApp() {
     const env = {
       PATH:process.env.PATH, HOME:dir, TMPDIR:tmpdir(), WATCHPACK_POLLING:'true', NEXT_TELEMETRY_DISABLED:'1', TZ:'UTC',
       AUTH_URL:config.baseURL, NEXTAUTH_URL:config.baseURL, NEXT_PUBLIC_SITE_URL:config.baseURL,
+      OKIM_PUBLIC_ORIGIN:config.baseURL,
       AUTH_SECRET:process.env.TIOMAN_TEST_AUTH_SECRET, AUTH_TRUST_HOST:'true', OKIM_DISABLE_EMAILS:'1',
+      TIOMAN_REHEARSAL:local.profile,
       OKIM_REGISTRATION_OWNER_USER_ID:'registration-owner-'+config.id, AUTH_INSTRUCTOR_EMAILS:config.instructorEmail, IRIS_DOCUMENT_EMAIL:config.instructorEmail, TIOMAN_RUN_ID:config.id,
     }
     const next = join(dir,'node_modules/next/dist/bin/next')

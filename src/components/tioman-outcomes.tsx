@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import type { TiomanActivity, TiomanParty, TiomanPortalData } from '@/lib/tioman-portal-data'
 import type { Locale } from '@/lib/use-locale'
 import { recordTiomanOutcome } from '@/lib/tioman-payment-actions'
-import TiomanRewardStatus, { CertificationReview } from './tioman-reward-status'
+import TiomanRewardStatus, { CertificationReview, TiomanEmailCheck } from './tioman-reward-status'
 import PortalDialog from './portal-dialog'
 
 type Outcome = 'complete' | 'no_show' | 'needs_return' | 'schedule_visit'
@@ -206,10 +206,7 @@ export default function TiomanOutcomes({
             ) : (
               <>
                 {outcome === 'complete' && (
-                  <label className="span-2">
-                    {t('Diver email (optional)', '潜水员邮箱（选填）')}
-                    <input name="participantEmail" type="email" maxLength={254} defaultValue={diver.email ?? ''} />
-                  </label>
+                  <TiomanEmailCheck key={activity.version} initial={diver.email} locale={locale} />
                 )}
                 {outcome !== 'no_show' && (
                   <label className="portal-consent span-2">

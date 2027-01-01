@@ -15,8 +15,10 @@ import type {PortalInquiry,TiomanPortalData} from '@/lib/tioman-portal-data'
 import {tiomanInquiryKind} from '@/lib/tioman-options'
 import AccountHeading from './account-heading'
 import { useEffect, useState, type ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
 import { useLocale } from '@/lib/use-locale'
-import { completeBooking, handleInquiry, resendGuestMessage } from '@/lib/portal-actions'
+import { mailGuidance, canSendMail } from './mail-guidance'
+import { completeBooking, correctGuestEmail, handleInquiry, resendGuestMessage } from '@/lib/portal-actions'
 import BookingLifecycleForm, {type PendingDateChange} from './booking-lifecycle-form'
 import CardHelp from '@/components/portal-card-help'
 import PortalTrips, { type PortalTrip, type PortalBookingRow } from '@/components/portal-trips'
@@ -27,34 +29,40 @@ import { kindLabels } from '@/lib/tioman-options'
 import type { TiomanKind } from '@/db/schema'
 import BookingPointsForm, { type Redemption } from './booking-points-form'
 import FinancialActionForm from './financial-action-form'
+import PaymentCorrectionDialog, { CorrectionHistory, type CorrectionRecords } from './payment-correction-dialog'
 import RecordPaymentDialog from './record-payment-dialog'
+import GuestMemberDialog, { type LinkGuest } from './guest-member-dialog'
 import PaymentSchedule from './payment-schedule'
 import type { BookingPaymentSummary } from '@/lib/payment-schedule'
 import EquipmentSummary from '@/components/equipment-summary'
 
-type Booking = PortalBookingRow & { guestEmail: string | null; customerId: string | null; claimDeadline?: string
-  guestMail: {id: string; kind: 'invoice'|'receipt'|'invitation'; status: string; recipient: string | null}[];
- redemption: Redemption | null; pendingChange:PendingDateChange|null; eligibilityStatus: string; balanceAmount: string | null; holdExpiresAt: string | null; paymentToday: string | null; summary: BookingPaymentSummary | null; declarations: Record<string, unknown> }
+type Booking = PortalBookingRow & { canLinkMember: boolean; guestEmail: string | null; customerId: string | null; claimDeadline?: string
+  guestMail: {id: string; revision: string; kind: 'invoice'|'receipt'|'invitation'; status: string; recipient: string | null}[];
+ redemption: Redemption | null; pendingChange:PendingDateChange|null; eligibilityStatus: string; balanceAmount: string | null; holdExpiresAt: string | null; paymentToday: string | null; summary: BookingPaymentSummary | null; acceptedAt: string | null; privacyVersion: number | null; declarations: Record<string, unknown> }
 type Inquiry = PortalInquiry
-type Data = {
-  manageInvitations:boolean
+export type PortalData = {
+  asOf: number
+  corrections: CorrectionRecords | null
   manifest: Booking[]
-  receipts: { id: string; bookingId: string; number: number; paidOn: string | null; refundableMinor: number; amount: string; currency: string; kind: string }[]
+  receipts: { id: string; reference: string; bookingId: string; number: number; paidOn: string | null; refundableMinor: number; amount: string; currency: string; kind: string }[]
   queue: Inquiry[]
   tioman: TiomanPortalData
   ledger: { id: string; customerName: string; type: string; points: number; rmAmount: string | null; rateSnapshot: string | null; tiomanKind: TiomanKind | null; awardedAt?: string; expiresAt?: string; reason?: string | null }[]
   trips: PortalTrip[]
-  settings: PortalSettingsData
-  policies: PortalPolicy[]
+  operationalPoints: Pick<PortalSettingsData['pointsRules'], 'earnRmPerPoint' | 'capPct'>
+  administration: { settings: PortalSettingsData; policies: PortalPolicy[] } | null
 }
 
 type Tone = 'pending' | 'ok' | 'bad' | 'neutral'
 type Tab = 'divers' | 'actions' | 'trips' | 'money' | 'settings'
 type DialogState =
+  | { kind: 'paymentCorrection'; id: string; link: boolean }
   | { kind: 'amount'; booking: Booking }
   | { kind: 'postponement'; booking: Booking }
   | { kind: 'withdraw'; booking: Booking }
   | { kind: 'complete'; booking: Booking }
+  | { kind: 'guestMember'; guest: LinkGuest; row: HTMLElement | null }
+  | { kind: 'guestEmail'; booking: Booking }
   | { kind: 'refund'|'correction'; booking: Booking }
   | { kind: 'redeem'; bookingId?: string }
   | { kind: 'declarations'; booking: Booking }
@@ -77,6 +85,7 @@ const paymentKind: Record<string, { en: string; zh: string }> = {
   deposit: { en: 'Deposit', zh: '订金' }, balance: { en: 'Balance', zh: '尾款' }, full: { en: 'Full', zh: '全款' }, refund: { en: 'Refund', zh: '退款' },
 }
 const declarationLabels: Record<string, [string, string]> = {
+  name: ['Name', '姓名'],
   certAgency: ['Certification agency', '认证机构'],
   certLevel: ['Certification level', '认证级别'],
   agencyOther: ['Other agency', '其他机构'],
@@ -95,7 +104,7 @@ const PAST_STATUSES = ['completed', 'cancelled', 'eligibility_declined', 'expire
 const CAP = 5
 const BOOKINGS_CAP = 10
 const HASH_TAB: Record<string, Tab> = {
-  requests: 'actions', record: 'actions', verify: 'actions', inquiries: 'actions', refunds: 'actions', completions: 'actions',
+  requests: 'actions', record: 'actions', verify: 'actions', inquiries: 'actions', waitlists: 'actions', refunds: 'actions', completions: 'actions',
   divers:'divers', bookings: 'trips', trips: 'trips',
   finance: 'money', points: 'money', receipts: 'money',
   policies: 'settings', settings: 'settings',
@@ -116,11 +125,32 @@ function Fold({ id, icon, title, count, open, help, children }: { id?: string; i
   </details>
 }
 
-export default function PortalView({ data, updates }: { data: Data; updates?: ReactNode }) {
+function GuestEmailConfirmation({ address, expired = false }: { address: string; expired?: boolean }) {
+  const [email, setEmail] = useState(address)
+  const zh = useLocale() === 'zh'
+  return <>
+    <input type="hidden" name="expectedGuestEmail" value={address} />
+    <label className="span-2">{zh ? '访客邮箱' : 'Guest email'}
+      <input type="email" name="guestEmail" autoComplete="off" required maxLength={254} readOnly={expired}
+        value={email} onChange={event => setEmail(event.target.value)} />
+    </label>
+    {expired && <p className="portal-hint span-2">{zh ? '积分领取期限已过，只能核对原邮箱。' : 'The claim deadline has passed. Only the original address can be confirmed.'}</p>}
+    {address !== email && <p className="portal-hint span-2">{zh
+      ? '系统会记录这次更正。已发出的邮件无法撤回，转发单据前请核对新邮箱。'
+      : 'This correction will be logged. Earlier emails cannot be recalled. Check the new address before forwarding documents.'}</p>}
+    <label className="portal-complete span-2">
+      <input key={email} type="checkbox" name="confirmedGuestEmail" required value={email} />
+      {zh ? '我已与潜水员本人核对这个邮箱。' : 'I confirmed this address directly with the diver.'}
+    </label>
+  </>
+}
+
+export default function PortalView({ data, updates }: { data: PortalData; updates?: ReactNode }) {
   const locale = useLocale()
   const [tiomanSource,setTiomanSource]=useState<Inquiry|null>(null)
   const [inviteSource,setInviteSource]=useState<RosterInvite|null>(null)
   function inviteRoster(source:RosterInvite) { setInviteSource(source);setTab('divers') }
+  const isOwner = !!data.administration
   const [tab, setTab] = useState<Tab>('actions')
   const [paymentSaving, setPaymentSaving] = useState(false)
   const [dialog, setDialog] = useState<DialogState>(null)
@@ -128,7 +158,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
   const [tripFilter, setTripFilter] = useState('all')
   const [showAllBookings, setShowAllBookings] = useState(false)
   const [showAllLedger, setShowAllLedger] = useState(false)
-  const [savedReceipt, setSavedReceipt] = useState<{ bookingId: string; url: string } | null>(null)
+  const [savedReceipt, setSavedReceipt] = useState<{ bookingId: string; url: string; mailUnconfirmed?: boolean } | null>(null)
   const t = (en: string, zh: string) => locale === 'zh' ? zh : en
   const label = (m: Record<string, { en: string; zh: string }>, key: string) => { const v = m[key]; return v ? t(v.en, v.zh) : key }
   const tone = (m: Record<string, { tone: Tone }>, key: string) => m[key]?.tone ?? 'neutral'
@@ -146,9 +176,48 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
   }).sort((a, b) => Number(b.next.state === 'overdue') - Number(a.next.state === 'overdue') ||
     a.dueDate.localeCompare(b.dueDate) || a.booking.id.localeCompare(b.booking.id))
   const redemptionOptions = data.manifest.flatMap(b => b.redemption ? [{ id: b.id, label: bookingOption(b), currency: b.currency, redemption: b.redemption }] : [])
+  const correctLabel = t('Correct payment', '更正收款')
+  const linkLabel = t('Link bank entry', '关联银行记录')
+  const paymentAction = (id: string) => data.corrections && <div className="portal-trip-actions">
+    <button type="button" className="btn btn-secondary btn-compact" onClick={() => setDialog({kind:'paymentCorrection', id, link:false})}>{correctLabel}</button>
+    {!data.corrections.linked[id] && <button type="button" className="btn btn-secondary btn-compact"
+      onClick={() => setDialog({kind:'paymentCorrection', id, link:true})}>{linkLabel}</button>}
+  </div>
   const correctionSources = data.receipts.filter(p => p.kind !== 'refund' && p.refundableMinor > 0)
-  const receiptLink = (p: Data['receipts'][number]) => <a href={'/receipt/' + encodeURIComponent(p.id)}>{p.kind === 'refund' ? t('Refund', '退款') : t('Payment', '收款')} · {p.paidOn && p.paidOn + ' · '}{p.kind === 'refund' ? '−' : ''}{money(p.currency, p.amount)} · {t('Receipt', '凭证')} {p.number}</a>
+  const receiptLink = (p: PortalData['receipts'][number]) => <a href={'/receipt/' + encodeURIComponent(p.id)}>{p.kind === 'refund' ? t('Refund', '退款') : t('Payment', '收款')} · {p.paidOn && p.paidOn + ' · '}{p.kind === 'refund' ? '−' : ''}{money(p.currency, p.amount)} · {t('Receipt', '凭证')} {p.number}</a>
   const newInquiries = data.queue.filter(i => i.status === 'new')
+  const followUps = data.trips.map(trip => ({ trip, due: trip.waitlist.filter(row => row.needsContact) }))
+    .filter(group => group.due.length)
+  const waitlistCount = followUps.reduce((sum, group) => sum + group.due.length, 0)
+  const router = useRouter()
+  const nextRefresh = data.trips.reduce((first, trip) => trip.waitlist.reduce((time, row) =>
+    Math.min(time, row.refreshAt ?? Infinity), first), Infinity)
+  useEffect(() => {
+    if (!Number.isFinite(nextRefresh)) return
+    // A full trip can have no turns for months. Stay below the signed
+    // 32-bit timer limit without asking the server before the cutoff.
+    const deadline = performance.now() + nextRefresh - data.asOf
+    let timer: number
+    function schedule() {
+      const remaining = deadline - performance.now()
+      if (remaining <= 0) router.refresh()
+      else timer = window.setTimeout(schedule, Math.min(remaining, 2147483647))
+    }
+    schedule()
+    return () => clearTimeout(timer)
+  }, [data.asOf, nextRefresh, router])
+
+  function showWaitlist(id: string) {
+    setTab('trips')
+    requestAnimationFrame(() => {
+      const list = document.getElementById('waitlist-' + id)
+      if (!(list instanceof HTMLDetailsElement)) return
+      list.open = true
+      const target = list.querySelector<HTMLElement>('[data-needs-contact]') ?? list
+      target.focus({ preventScroll: true })
+      target.scrollIntoView({ block: 'center' })
+    })
+  }
   const refundBookings = data.manifest.filter(b => (b.summary?.refundOutstandingMinor??0)>0)
   // eslint-disable-next-line react-hooks/purity -- Re-evaluate trip deadlines whenever the portal renders.
   const now = Date.now()
@@ -157,7 +226,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
     .map(tr => ({ trip: tr, divers: data.manifest.filter(b => b.productId === tr.id && b.status === 'confirmed' && b.eligibilityStatus !== 'declined') }))
     .filter(g => g.divers.length > 0)
   const completionsCount = completionTrips.reduce((s, g) => s + g.divers.length, 0)
-  const actionsCount = requests.length + newInquiries.length + refundBookings.length + completionsCount + data.tioman.overdueCount + data.tioman.pendingDivers
+  const actionsCount = requests.length + newInquiries.length + waitlistCount + refundBookings.length + completionsCount + data.tioman.overdueCount + data.tioman.pendingDivers
   const upcomingTrips = data.trips.filter(tr => !tr.travelEnd || new Date(tr.travelEnd).getTime() > now)
   const activeBookings = data.manifest.filter(b => !PAST_STATUSES.includes(b.status))
   const filteredBookings = data.manifest.filter(b =>
@@ -172,19 +241,22 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
   // Deep links (/portal#verify etc.) open the owning tab, then scroll.
   useEffect(() => {
     const h = window.location.hash.replace('#', '')
-    if (HASH_TAB[h] && (h!=='divers'||data.manageInvitations)) {
-      setTab(HASH_TAB[h])
+    const target = Object.hasOwn(HASH_TAB, h) ? HASH_TAB[h] : null
+    if (target && (isOwner || (target !== 'divers' && target !== 'settings'))) {
+      setTab(target)
       requestAnimationFrame(() => document.getElementById(h)?.scrollIntoView())
     }
-  }, [data.manageInvitations])
+  }, [isOwner])
 
   const tabs: [Tab, string, string, number | null, string][] = [
     ['actions', 'Actions', '待办事项', actionsCount, '/assets/icons/ui-dive-flag.webp'],
     ['trips', 'Trips', '行程', upcomingTrips.length, '/assets/icons/ui-compass.webp'],
     ['money', 'Money', '财务', null, '/assets/icons/ui-pearl.webp'],
-    ['settings', 'Settings', '设置', null, '/assets/icons/ui-anchor.webp'],
   ]
-  if (data.manageInvitations) tabs.push(['divers','Divers','潜水员',null,'/assets/icons/ui-diver.webp'])
+  if (isOwner) tabs.push(
+    ['settings', 'Settings', '设置', null, '/assets/icons/ui-anchor.webp'],
+    ['divers', 'Divers', '潜水员', null, '/assets/icons/ui-diver.webp'],
+  )
   const onTabKey = (event: React.KeyboardEvent, index: number) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
     event.preventDefault()
@@ -192,6 +264,16 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
     setTab(next)
     document.getElementById(`portal-tab-${next}`)?.focus()
   }
+
+  const memberLink = (b: Booking) => {
+    if (!b.guestEmail || !b.summary || !b.canLinkMember || b.pendingChange) return null
+    const guest = { id: b.id, email: b.guestEmail, revision: b.summary.revision }
+    return <button type="button" className="btn btn-secondary btn-compact"
+      onClick={event => setDialog({ kind: 'guestMember', guest, row: event.currentTarget.closest('article') })}>
+      {t('Link member', '关联会员')}
+    </button>
+  }
+  const memberBadge = (b: Booking) => b.customerId && !b.guestEmail && badge(t('Member booking', '会员预订'), 'neutral')
 
   // One compact row per booking — shared by trip manifests and the All
   // bookings list. Viewing (Info / Equipment) and one-time actions (Complete /
@@ -203,8 +285,12 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
       <h3>{b.customerName}</h3>
       {badge(label(bookingStatus, b.status), tone(bookingStatus, b.status))}
       {b.sample && badge(t('Sample', '示例'), 'neutral')}
+      {memberBadge(b)}
       <span className="portal-row-buttons">
         <button type="button" className="btn btn-secondary btn-compact" onClick={() => setDialog({ kind: 'declarations', booking: b })}>{t('Info', '资料')}</button>
+        {b.guestEmail && !b.customerId && (!PAST_STATUSES.includes(b.status) || b.status === 'completed') &&
+          <button type="button" className="btn btn-secondary btn-compact" onClick={() => setDialog({kind:'guestEmail',booking:b})}>{t('Check guest email','核对访客邮箱')}</button>}
+        {memberLink(b)}
         {b.equipment ? <button type="button" className="btn btn-secondary btn-compact" onClick={() => setDialog({ kind: 'equipment', booking: b })}>{t('Equipment', '装备')}</button> : null}
         {b.redemption && <button type="button" className="btn btn-secondary btn-compact" onClick={() => setDialog({ kind: 'redeem', bookingId: b.id })}>{t('Apply points', '抵扣积分')}</button>}
         {completionTrips.some(group => group.divers.some(diver => diver.id === b.id)) && <button type="button" className="btn btn-secondary btn-compact" disabled={b.summary?.outstandingMinor!==0||!!b.pendingChange} onClick={() => setDialog({ kind: 'complete', booking: b })}>{b.pendingChange?t('Date decision pending','待确认改期'):b.summary?.outstandingMinor ? t('Unpaid','待付')+' '+money(b.currency,String(b.summary.outstandingMinor/100)):t('Complete','完成')}</button>}
@@ -214,7 +300,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
       </span>
     </div>
     <p className="portal-booking-meta">{tripName(b)} · {b.id}</p>
-    {data.manageInvitations && !b.customerId && <button className="btn btn-secondary btn-compact" onClick={()=>inviteRoster({source:'booking',id:b.id,email:b.guestEmail??''})}>{t('Invite to My Okim','邀请加入 My Okim')}</button>}
+    {isOwner && !b.customerId && <button className="btn btn-secondary btn-compact" onClick={()=>inviteRoster({source:'booking',id:b.id,email:b.guestEmail??''})}>{t('Invite to My Okim','邀请加入 My Okim')}</button>}
     {b.guestEmail && <p className="portal-booking-meta">{t('Guest booking', '访客预订')} · {b.guestEmail}</p>}
     {b.guestMail.length > 0 && <details className="portal-payment-history">
       <summary>{t('Guest emails', '访客预订邮件')}</summary>
@@ -224,11 +310,16 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
       } {t('Malaysia time', '马来西亚时间')}</p>}
       {b.guestMail.map(m => {
         const receipt = m.kind === 'receipt' ? data.receipts.find(p => 'receipt:' + p.id === m.id) : undefined
+        const canResend = canSendMail(m.status, true) &&
+          (m.kind !== 'invitation' || (!b.customerId && !!b.claimDeadline && new Date(b.claimDeadline) >= new Date() &&
+            m.recipient === b.guestEmail && b.status === 'completed'))
         return <form className="portal-guest-mail" action={resendGuestMessage} key={m.id}>
         <input type="hidden" name="messageId" value={m.id} />
+        <input type="hidden" name="mailRevision" value={m.revision} />
         <span>{m.kind === 'invoice' ? t('Invoice', '发票') : receipt ? t('Receipt', '收据') + ' ' + receipt.number + ' · ' + money(receipt.currency, receipt.amount) : m.kind === 'receipt' ? t('Receipt', '收据') : t('Points invitation', '积分邀请')} · {m.recipient ?? t('Iris’s email is missing', '尚未设置 Iris 的邮箱')} · {
-          ({rate_limited:t('Send limit reached','已达发送上限'),pending:t('Pending','待发送'),sending:t('Sending','发送中'),suppressed:t('Email suppressed','邮件发送已关闭'),accepted:t('Accepted by email provider','邮件服务已接收'),failed:t('Send failed','发送失败')} as Record<string,string>)[m.status]
-        }</span>{(m.kind !== 'invitation' || (!b.customerId && b.claimDeadline && new Date(b.claimDeadline) >= new Date())) &&
+          mailGuidance(m.status, t, canResend)
+        }</span>
+        {canResend &&
           <button className="btn btn-secondary btn-compact">{t('Resend', '重新发送')}</button>}
       </form>})}
     </details>}
@@ -241,11 +332,14 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
   }
 
   const dialogTitle = dialog === null ? '' : ({
+    paymentCorrection: dialog.kind === 'paymentCorrection' && dialog.link ? linkLabel : correctLabel,
     amount: t('Record payment', '登记收款'),
     postponement:t('Record a postponement decision','记录改期选择'),
     correction:t('Record a correction refund','登记更正退款'),
     withdraw: t('Cancel booking', '取消预订'),
     complete: t('Mark completed', '标记完成'),
+    guestMember: t('Link member', '关联会员'),
+    guestEmail: t('Check guest email', '核对访客邮箱'),
     refund: t('Record external refund', '记录外部退款'),
     redeem: t('Redeem Okim Points', '抵扣 Okim 积分'),
     declarations: t('Self-declared information', '自行申报资料'),
@@ -268,17 +362,20 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
       </button>)}
     </div>
 
-    {savedReceipt && <p className="portal-payment-confirmation" role="status">{t('Payment recorded', '收款已登记')} · {savedReceipt.bookingId} · <a className="text-link" href={savedReceipt.url}>{t('View receipt', '查看收据')}</a></p>}
+    {savedReceipt && data.receipts.some(p => '/receipt/' + encodeURIComponent(p.id) === savedReceipt.url) && <p className="portal-payment-confirmation" role="status">{t('Payment recorded', '收款已登记')} · {savedReceipt.bookingId} · <a className="text-link" href={savedReceipt.url}>{t('View receipt', '查看收据')}</a>
+      {savedReceipt.mailUnconfirmed && t(' · Check receipt email delivery. Do not enter this payment again.', ' · 请核对收据邮件的发送状态，切勿重复登记收款。')}
+    </p>}
     {/* ---------- ACTIONS ---------- */}
     <section id="portal-panel-actions" role="tabpanel" aria-labelledby="portal-tab-actions" hidden={tab !== 'actions'}>
-      <TiomanBookings inviteRoster={data.manageInvitations?inviteRoster:undefined} data={data.tioman} inquiries={data.queue} source={tiomanSource} clearSource={()=>setTiomanSource(null)} locale={locale} />
-      {actionsCount === 0 ? empty('All caught up', '全部处理完毕', 'No payments, refunds, completions or inquiries waiting for you.', '暂无待处理的付款、退款、完成标记或咨询。') : <>
+      <TiomanBookings inviteRoster={isOwner?inviteRoster:undefined} data={data.tioman} inquiries={data.queue} source={tiomanSource} clearSource={()=>setTiomanSource(null)} locale={locale} />
+      {actionsCount === 0 ? empty('All caught up', '全部处理完毕', 'You can review bookings and waitlists under Trips.', '可在「行程」中查看预订和候补名单。') : <>
         <Fold id="requests" icon="/assets/icons/ui-dive-flag.webp" title={t('Payments to receive', '待收款项')} count={requests.length} open={requests.length > 0}>
           {requests.length === 0 ? <p className="portal-hint">{t('No outstanding payments.', '暂无待收款项。')}</p> : requests.map(({ booking: b, summary, next }) => {
             return <article key={b.id} className="portal-booking-compact portal-request">
               <div className="portal-booking-compact-head">
                 <h3>{b.customerName}</h3>
                 {badge(label(bookingStatus, b.status), tone(bookingStatus, b.status))}
+                {memberBadge(b)}
                 {b.sample && badge(t('Sample', '示例'), 'neutral')}
               </div>
               <p className="portal-booking-meta">{tripName(b)} · {b.id}</p>
@@ -286,6 +383,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
               <p className="portal-booking-meta">{t('Next payment', '下一笔应付')} · {next.kind === 'final' ? t('Final payment', '尾款') : t('Deposit ', '订金 ') + next.position} · {money(b.currency, (next.outstandingMinor / 100).toFixed(2))} · {next.dueDate}{next.state === 'overdue' && <> · {t('Overdue', '已逾期')}</>}</p>
               <div className="portal-request-actions">
                 <button type="button" className="btn btn-primary" onClick={() => setDialog({ kind: 'amount', booking: b })}>{t('Record payment', '登记收款')}</button>
+                {memberLink(b)}
                 {b.redemption && <button type="button" className="btn btn-secondary btn-compact" onClick={() => setDialog({ kind: 'redeem', bookingId: b.id })}>{t('Apply points', '抵扣积分')}</button>}
                 <button type="button" className="btn btn-secondary btn-compact" onClick={() => setDialog({ kind: 'withdraw', booking: b })}>{t('Cancel booking', '取消预订')}</button>
               </div>
@@ -316,7 +414,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
 
         {completionTrips.length > 0 && <Fold id="completions" title={t('Completions to mark', '待标记完成')} count={completionsCount} open
           help={<CardHelp id="completions-help" label={t('Help: completions', '帮助：完成标记')}>
-            <p>{t('Mark each diver who participated. Confirming individual completion awards points once on their net verified payments.', '请逐一确认实际参加的潜水员。确认个人完成后，系统会按已核实的净付款一次性发放积分。')}</p>
+            <p>{t('Mark each diver who participated. Guests and members earn points on each verified payment after refunds.', '请逐一确认实际参加的潜水员。访客和会员的积分都按每笔已核实的付款扣除退款后计算。')}</p>
           </CardHelp>}>
           {completionTrips.map(({ trip, divers }) => <section key={trip.id} className="portal-completion-group">
             <h3>{t(trip.titleEn, trip.titleZh)} <span className="portal-completion-meta">{date(trip.travelStart!, trip.departureTimezone)} – {date(trip.travelEnd!, trip.departureTimezone)} · {trip.completedCount}/{trip.bookingCount} {t('completed', '已完成')}</span></h3>
@@ -327,9 +425,22 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
           </section>)}
         </Fold>}
 
-        <Fold id="inquiries" icon="/assets/icons/ui-contact.webp" title={t('Inquiries & interest', '咨询与意向')} count={newInquiries.length} open={newInquiries.length > 0}
+        {waitlistCount > 0 && <Fold id="waitlists" title={t('Waitlist follow-up', '候补跟进')} count={waitlistCount} open>
+          {followUps.map(({ trip, due }) => <article key={trip.id} className="portal-booking-compact">
+            <div className="portal-review-row">
+              <div className="portal-review-main">
+                <strong>{t(trip.titleEn, trip.titleZh)}{trip.travelStart && ' · ' + date(trip.travelStart, trip.departureTimezone)}</strong>
+                {due.map(row => <span key={row.id} className="portal-booking-meta">
+                  {row.name} · {row.status === 'offered' ? t('Share private link', '发送专属链接') : t('Waiting', '候补中')}
+                </span>)}
+              </div>
+              <button type="button" className="btn btn-primary" onClick={() => showWaitlist(trip.id)}>{t('View waitlist', '查看候补名单')}</button>
+            </div>
+          </article>)}
+        </Fold>}
+        <Fold id="inquiries" icon="/assets/icons/ui-contact.webp" title={t('Inquiries', '咨询')} count={newInquiries.length} open={newInquiries.length > 0}
           help={<CardHelp id="inquiries-help" label={t('Help: inquiries', '帮助：咨询')}>
-            <p>{t('Messages from the website contact form, plus Register-interest entries when a trip is full.', '来自网站联系表单的留言，以及行程满员时的「登记意向」。')}</p>
+            <p>{t('Messages from the website contact form. Waitlists stay with each trip under Trips.', '这里是网站联系表单的留言。请在「行程」中查看各行程的候补名单。')}</p>
             <ol>
               <li>{t('Read the message and reply to the diver by email or WhatsApp.', '阅读留言，通过电子邮件或 WhatsApp 回复潜水员。')}</li>
               <li>{t('Once answered, press mark handled to clear it from this queue.', '回复后，按下标记已处理，将其从此队列清除。')}</li>
@@ -354,7 +465,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
       </>}
     </section>
 
-    {data.manageInvitations && <section id="portal-panel-divers" role="tabpanel" aria-labelledby="portal-tab-divers" hidden={tab!=='divers'}>
+    {isOwner && <section id="portal-panel-divers" role="tabpanel" aria-labelledby="portal-tab-divers" hidden={tab!=='divers'}>
       {tab==='divers' && <PortalDivers key={inviteSource?.id??'directory'} roster={inviteSource}/>}
     </section>}
     {/* ---------- TRIPS ---------- */}
@@ -393,7 +504,7 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
           <p>{t('Two tools for the moments outside the one-click flow. Trip completion lives in Actions and on each trip card.', '两个工具，用于一键流程之外的节点。行程完成标记在「待办事项」及各行程卡片中。')}</p>
           <ol>
             <li>{t('External refund: after you have completed the refund in the bank, record it here against the original payment. Points earned on it are reversed proportionally.', '外部退款：在银行完成退款后，在此对应原付款记录。该付款累积的积分会按比例冲正。')}</li>
-            <li>{t(`Apply available points before the first payment on a scheduled overseas trip. The discount reduces the final payment, up to ${data.settings.pointsRules.capPct}% of the trip price.`, `海外定期行程可在首笔付款前使用可用积分抵扣尾款，最高抵扣行程价格的 ${data.settings.pointsRules.capPct}%。`)}</li>
+            <li>{t(`Apply available points before the first payment on a scheduled overseas trip. The discount reduces the final payment, up to ${data.operationalPoints.capPct}% of the trip price.`, `海外定期行程可在首笔付款前使用可用积分抵扣尾款，最高抵扣行程价格的 ${data.operationalPoints.capPct}%。`)}</li>
           </ol>
         </CardHelp>}>
         <div className="portal-money-actions">
@@ -403,19 +514,23 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
       </Fold>
 
       {data.tioman.documents.length > 0 && <Fold id="tioman-documents" title={t('Tioman documents', '刁曼岛单据')} count={data.tioman.documents.length}>
-        <TiomanDocumentList documents={data.tioman.documents} messages={data.tioman.documentMail} />
+        <TiomanDocumentList documents={data.tioman.documents} messages={data.tioman.documentMail} paymentAction={paymentAction} />
       </Fold>}
       <Fold id="receipts" title={t('Payments and refunds', '收款与退款')} count={data.receipts.length}>
         {data.receipts.length === 0 ? <p className="portal-hint">{t('Receipts appear here after verification.', '核实付款后，收据将显示在此处。')}</p> : <ul className="portal-list portal-receipts">
-          {data.receipts.map(p => <li key={p.id}>{p.bookingId} · {diverName(p.bookingId)} · {receiptLink(p)}</li>)}
+          {data.receipts.map(p => <li key={p.id}>{p.bookingId} · {diverName(p.bookingId)} · {receiptLink(p)}{p.kind !== 'refund' && paymentAction(p.id)}</li>)}
         </ul>}
       </Fold>
+
+      {!!data.corrections?.history.length && <Fold id="corrections" title={t('Correction history','更正记录')} count={data.corrections.history.length}>
+        <CorrectionHistory data={data} locale={locale} />
+      </Fold>}
 
       <Fold id="points" title={t('Okim Points ledger', 'Okim 积分明细')} count={data.ledger.length}
         help={<CardHelp id="points-help" label={t('Help: Okim Points ledger', '帮助：Okim 积分明细')}>
           <p>{t('Read-only audit trail — no action needed here unless a diver asks about their balance.', '只读的审计明细——除非潜水员查询余额，否则无需在此操作。')}</p>
           <ol>
-            <li>{t(`On overseas trips, the current rate is 1 point for every RM${data.settings.pointsRules.earnRmPerPoint} spent. Each verified payment earns separately after refunds at individual completion.`, `海外行程按当前标准，每满 RM${data.settings.pointsRules.earnRmPerPoint} 可获 1 积分。确认个人完成后，每笔已核实的付款扣除退款后单独计算积分。`)}</li>
+            <li>{t(`On overseas trips, the current rate is 1 point for every RM${data.operationalPoints.earnRmPerPoint} spent. Each verified payment earns separately after refunds at individual completion.`, `海外行程按当前标准，每满 RM${data.operationalPoints.earnRmPerPoint} 可获 1 积分。确认个人完成后，每笔已核实的付款扣除退款后单独计算积分。`)}</li>
             <li>{t('The ledger is append-only: corrections appear as reversal entries, never edits.', '明细只增不改：更正以冲正记录呈现，绝不直接修改。')}</li>
           </ol>
         </CardHelp>}>
@@ -442,36 +557,82 @@ export default function PortalView({ data, updates }: { data: Data; updates?: Re
     </section>
 
     {/* ---------- SETTINGS ---------- */}
-    <section id="portal-panel-settings" role="tabpanel" aria-labelledby="portal-tab-settings" hidden={tab !== 'settings'}>
-      <PortalPolicies policies={data.policies} />
-      <PortalSettings data={data.settings} />
-    </section>
+    {data.administration && <section id="portal-panel-settings" role="tabpanel" aria-labelledby="portal-tab-settings" hidden={tab !== 'settings'}>
+      <PortalPolicies policies={data.administration.policies} />
+      <PortalSettings data={data.administration.settings} />
+    </section>}
 
     {/* ---------- DIALOGS (one-time actions + viewing, V8) ---------- */}
     <PortalDialog open={dialog !== null} pending={paymentSaving} title={dialogTitle} closeLabel={t('Close', '关闭')} onClose={closeDialog}>
+      {dialog?.kind === 'paymentCorrection' && data.corrections && <PaymentCorrectionDialog
+        data={data} id={dialog.id} link={dialog.link} locale={locale} pending={paymentSaving} onPending={setPaymentSaving}
+        statusLabel={key => label(bookingStatus,key)} />}
       {dialog?.kind === 'amount' && dialog.booking.summary && dialog.booking.paymentToday && <RecordPaymentDialog
         summary={dialog.booking.summary} today={dialog.booking.paymentToday} locale={locale}
-        context={dialogContext(dialog.booking)} onSave={url => { setSavedReceipt({ bookingId: dialog.booking.id, url }); closeDialog() }} onClose={closeDialog} onPendingChange={setPaymentSaving} />}
+        context={dialogContext(dialog.booking)} onSave={(url,mailUnconfirmed) => { setSavedReceipt({ bookingId: dialog.booking.id, url, mailUnconfirmed }); closeDialog() }} onClose={closeDialog} onPendingChange={setPaymentSaving} />}
       {dialog && (dialog.kind==='withdraw'||dialog.kind==='refund'||dialog.kind==='correction'||dialog.kind==='postponement') && dialog.booking.summary && <>
         {dialogContext(dialog.booking)}
         <BookingLifecycleForm key={dialog.kind+dialog.booking.id} mode={dialog.kind==='withdraw'?'cancel':dialog.kind} summary={dialog.booking.summary}
           change={dialog.booking.pendingChange} sources={correctionSources.filter(p=>p.bookingId===dialog.booking.id)} today={dialog.booking.paymentToday!}
           locale={locale} close={closeDialog} onPending={setPaymentSaving}/>
       </>}
+      {dialog?.kind === 'guestMember' && <GuestMemberDialog guest={dialog.guest} locale={locale} onPending={setPaymentSaving}
+        onSaved={() => {
+          closeDialog()
+          // The original button disappears on refresh. Keep focus with the same booking.
+          const row = dialog.row
+          if (row) requestAnimationFrame(() => {
+            row.tabIndex = -1
+            row.focus({ preventScroll: true })
+            row.scrollIntoView({ block: 'center', behavior: 'instant' })
+          })
+        }} />}
+      {dialog?.kind === 'guestEmail' && dialog.booking.guestEmail && <FinancialActionForm action={correctGuestEmail}
+        close={closeDialog} locale={locale} onPending={setPaymentSaving} confirm={t('Save address','保存邮箱')}>
+        <input type="hidden" name="bookingId" value={dialog.booking.id} />
+        <div className="span-2">{dialogContext(dialog.booking)}</div>
+        {dialog.booking.claimDeadline && <p className="portal-hint span-2">{t(
+          'An eligible verified account can receive the booking and points immediately. Changing the email keeps the original deadline.',
+          '符合条件的已验证账户可立即关联预订并获得积分。更改邮箱不会延长领取期限。')}</p>}
+        <GuestEmailConfirmation address={dialog.booking.guestEmail} expired={!!dialog.booking.claimDeadline && new Date(dialog.booking.claimDeadline) < new Date()} />
+      </FinancialActionForm>}
       {dialog?.kind === 'complete' && <FinancialActionForm action={completeBooking} close={closeDialog} locale={locale}
         onPending={setPaymentSaving} confirm={t('Mark completed', '标记完成')}>
         <input type="hidden" name="bookingId" value={dialog.booking.id} />
         <div className="span-2">{dialogContext(dialog.booking)}</div>
-        <p className="portal-hint span-2">{t('Eligible members receive points at completion. Guests receive an invitation to verify their booking email.', '符合条件的会员会在完成行程后获得积分，访客会收到验证预订邮箱的邀请。')}</p>
+        {dialog.booking.guestEmail ? <>
+          <p className="portal-hint span-2">{t(
+            'Earned points go straight to a matching verified My Okim account. We queue an invitation only for unclaimed points. Guests have one calendar month from completion to verify this email.',
+            '所得积分直接存入与此邮箱匹配的已验证 My Okim 账户。有待领取的积分时，系统才会安排发送邀请。访客须在标记完成后一个日历月内验证此邮箱。')}</p>
+          <GuestEmailConfirmation address={dialog.booking.guestEmail} />
+        </> : <p className="portal-hint span-2">{t('Eligible members receive points at completion.', '符合条件的会员会在完成行程后获得积分。')}</p>}
         <label className="portal-complete span-2"><input type="checkbox" name="participated" required />{t('This diver completed the trip', '这位潜水员已完成行程')}</label>
       </FinancialActionForm>}
       {dialog?.kind === 'redeem' && <BookingPointsForm options={redemptionOptions} bookingId={dialog.bookingId}
         locale={locale} close={closeDialog} onPending={setPaymentSaving} />}
       {dialog?.kind === 'declarations' && <div>
         {dialogContext(dialog.booking)}
-        <dl className="portal-declarations-grid">{Object.entries(dialog.booking.declarations).map(([k, v]) => <div key={k}><dt>{k === 'medical' && typeof v === 'boolean'
-          ? t('Agreed to complete a medical self-declaration', '已同意填写健康自我申报')
-          : declarationLabels[k] ? t(declarationLabels[k][0], declarationLabels[k][1]) : k}</dt><dd>{declarationValue(v)}</dd></div>)}</dl>
+        <dl className="portal-declarations-grid">
+          <div>
+            <dt>{t('Privacy policy', '隐私政策')}</dt>
+            <dd>{dialog.booking.declarations.privacyAccepted === true && dialog.booking.privacyVersion !== null && dialog.booking.acceptedAt
+              && (dialog.booking.declarations.locale === 'en' || dialog.booking.declarations.locale === 'zh')
+              ? <>
+                {t('Accepted version', '已同意版本')} {dialog.booking.privacyVersion} · <time dateTime={dialog.booking.acceptedAt}>
+                  {new Date(dialog.booking.acceptedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en-GB',
+                    { timeZone: 'Asia/Kuala_Lumpur', hourCycle: 'h23' })} {t('Malaysia time', '马来西亚时间')}
+                </time>
+              </>
+              : t('No complete acceptance record', '无完整同意记录')}</dd>
+          </div>
+          {Object.entries(dialog.booking.declarations).filter(([k]) => k !== 'privacyVersionId' && k !== 'privacyAccepted')
+            .map(([k, v]) => <div key={k}><dt>{k === 'medical' && typeof v === 'boolean'
+              ? t('Agreed to complete a medical self-declaration', '已同意填写健康自我申报')
+              : declarationLabels[k] ? t(declarationLabels[k][0], declarationLabels[k][1]) : k}</dt>
+              <dd>{k === 'locale' && v === 'zh' ? t('Simplified Chinese', '简体中文')
+                : k === 'locale' && v === 'en' ? t('English', '英语') : declarationValue(v)}</dd>
+            </div>)}
+        </dl>
         <p className="portal-fineprint">{t('Self-declared by the diver under the truthfulness disclaimer — true, complete and accurate at registration; the diver must tell Okim Dive immediately on change.', '由潜水员按真实性声明自行申报——登记时真实、完整、准确；如有变更须立即告知 Okim Dive。')}</p>
       </div>}
       {dialog?.kind === 'equipment' && <div>

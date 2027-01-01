@@ -7,7 +7,7 @@ import { contentCompleteness, tripDisplayState, type SerializedTrip } from '@/li
     badges. The whole head is sticky (#45); `actions` (square icon buttons,
     MVP-SPEC #44) render right-aligned in the nav so Save/launch stay reachable
     while scrolling. */
-export default function TripEditorNav({ trip, active, consumed, actions }: { trip: SerializedTrip; active: 'settings' | 'content' | 'messages'; consumed: number; actions?: ReactNode }) {
+export default function TripEditorNav({ trip, active, consumed, actions, notice }: { trip: SerializedTrip; active: 'settings' | 'content' | 'messages'; consumed: number; actions?: ReactNode; notice?: string }) {
   const locale = useLocale()
   const t = (en: string, zh: string) => locale === 'zh' ? zh : en
   const state = tripDisplayState(trip, consumed, trip.capacity)
@@ -33,5 +33,6 @@ export default function TripEditorNav({ trip, active, consumed, actions }: { tri
       <a href={`/portal/trips/${trip.id}/messages`} aria-current={active === 'messages' ? 'page' : undefined}>{t('Messages', '消息')}</a>
       {actions && <div className="trip-editor-actions-nav">{actions}</div>}
     </nav>
+    {notice && <small role="status">{notice}</small>}
   </header>
 }

@@ -1,3 +1,4 @@
+import { currentCash } from './payment-history'
 import { receiptReference } from './payment-documents'
 import { createHash } from 'node:crypto'
 import type { CalendarTransaction } from './instructor-availability'
@@ -33,6 +34,7 @@ export async function readTiomanReceipt(
   if (!viewer.id || !receiptId.startsWith('tioman-')) return null
   const [row] = await db
     .select({
+      current: currentCash('tioman', tiomanTransfers.id),
       receiptId: tiomanReceipts.id,
       payerName: tiomanTransfers.payerName,
       reference: tiomanTransfers.reference,
@@ -49,7 +51,8 @@ export async function readTiomanReceipt(
       ),
     )
   if (!row) return null
-  const { snapshot, ...header } = row
+  const { current, snapshot, ...header } = row
+  if (!current) return { withdrawn: true } as const
   const lines = printableLines(snapshot, header.totalMinor)
   return lines && { ...header, number: documentNumber('payment', receiptId), lines }
 }
@@ -109,7 +112,7 @@ export async function listTiomanDocuments(
       })
       .from(tiomanReceipts)
       .innerJoin(tiomanTransfers, eq(tiomanTransfers.id, tiomanReceipts.transferId))
-      .where(userId === undefined ? undefined : eq(tiomanTransfers.payerUserId, userId)),
+      .where(and(currentCash('tioman', tiomanTransfers.id), userId === undefined ? undefined : eq(tiomanTransfers.payerUserId, userId))),
     listIssued(refunds),
     listIssued(outcomes),
   ])

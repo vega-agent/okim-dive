@@ -1,8 +1,10 @@
-import { and, eq, sql } from 'drizzle-orm'
-import { Resend } from 'resend'
+import { currentCash } from './payment-history'
+import { and, eq, getTableColumns, sql } from 'drizzle-orm'
+import { brevoSender, sendBrevoMail } from './brevo-mail'
 import { transactionDb } from '@/db'
 import { bookings, invoices, overseasGuestClaims, overseasGuestMail as mail, payments, trips } from '@/db/schema'
-import { reserveInvitationSend } from './invitation-send-budget'
+import { reserveInvitationSend, reserveTransactionalSend } from './invitation-send-budget'
+import { confirmedGuestAddress } from './overseas-guest-identity'
 import { localEmailsDisabled } from './local-email-gate'
 import { receiptReference } from './payment-documents'
 import type { PaymentTransaction } from './payment-queries'
@@ -19,13 +21,14 @@ export async function queueGuestDocument(tx: PaymentTransaction, booking: GuestB
   let subject: string
   const details = [String(booking.declarations.name), booking.guestEmail, booking.id]
   let netReceived = summary.netReceivedMinor
-  let outstanding = summary.outstandingMinor
+  let outstanding: number | null = summary.outstandingMinor
   if (paymentId) {
-    const [p] = await tx.select().from(payments).where(eq(payments.id, paymentId))
+    const [p] = await tx.select().from(payments).where(and(eq(payments.id, paymentId), eq(payments.bookingId, booking.id), currentCash('overseas', payments.id)))
     if (!p?.receiptNo || !p.receiptSnapshot) throw Error('Missing guest receipt')
     const snapshot = p.receiptSnapshot
     netReceived = Number(snapshot.netReceivedMinor)
-    outstanding = Number(snapshot.outstandingMinor)
+    // A refund decreases net receipts without creating a new payment request.
+    outstanding = p.kind === 'refund' ? null : Number(snapshot.outstandingMinor)
     subject = (p.kind === 'refund' ? t('Refund receipt ', '退款收据 ') : t('Receipt ', '收据 ')) + receiptReference(p.receiptNo)
     details.push(t('Recorded ', '登记时间 ') + String(snapshot.recordedAt),
       t('Total received ', '累计已收 ') + money(Number(snapshot.grossReceivedMinor)), t('Total refunded ', '累计已退 ') + money(Number(snapshot.refundedMinor)))
@@ -41,7 +44,8 @@ export async function queueGuestDocument(tx: PaymentTransaction, booking: GuestB
     details.push(t('Trip price ', '行程价格 ') + money(summary.originalPriceMinor), t('Points discount ', '积分抵扣 ') + money(summary.discountMinor))
     for (const stage of summary.stages) details.push((stage.kind === 'final' ? t('Final payment', '尾款') : t('Deposit ', '订金 ') + stage.position) + ' · ' + money(stage.payableMinor))
   }
-  details.push(t('Net received ', '实收净额 ') + money(netReceived), t('Outstanding ', '待付 ') + money(outstanding))
+  details.push(t('Net received ', '实收净额 ') + money(netReceived))
+  if (outstanding !== null) details.push(t('Outstanding ', '待付 ') + money(outstanding))
   await tx.insert(mail).values({ id: kind + ':' + (paymentId ?? booking.id), bookingId: booking.id, kind,
     recipient: irisAddress(), subject, body: [subject, ...details].join('\n') })
 }
@@ -55,46 +59,80 @@ export async function queueGuestInvitation(tx: PaymentTransaction, booking: Gues
   await tx.insert(mail).values({ id: 'invitation:' + booking.id, bookingId: booking.id, kind: 'invitation', recipient: booking.guestEmail, subject, body })
 }
 
+// Include the forwarding text so correcting the guest contact invalidates an old
+// form even when the recipient is still Iris. Only the revision reaches the client.
+export const guestMailRevision = sql<string>`encode(sha256(convert_to(jsonb_build_array(
+  ${mail.id}, ${mail.status}, ${mail.attempt}, ${mail.recipient}, ${mail.subject}, ${mail.body}
+)::text, 'UTF8')), 'hex')`
+
+// A legacy interrupted invitation could be relabelled as rate-limited on takeover.
+export function guestMailStatus(item: Pick<typeof mail.$inferSelect, 'status' | 'kind' | 'attempt'>) {
+  if (item.status === 'failed' ||
+    (item.kind === 'invitation' && item.status === 'rate_limited' && item.attempt > 0)) return 'review'
+  return item.status
+}
+
 // Commit the financial operation and the message together, then contact the provider.
-// A stale attempt reuses its provider key. An explicit resend starts a new attempt.
-export async function deliverGuestMail(id: string, resend = false) {
+// A payment receipt stays in flight until its worker finishes or delivery is reconciled.
+export async function deliverGuestMail(id: string, expectedRevision?: string) {
   if (!transactionDb) return
   const row = await transactionDb.transaction(async tx => {
-    const [item] = await tx.select().from(mail).where(eq(mail.id, id)).for('update')
-    if (!item) return
+    const [item] = await tx.select({ ...getTableColumns(mail), revision: guestMailRevision }).from(mail).where(eq(mail.id, id)).for('update')
+    if (!item || (expectedRevision !== undefined && item.revision !== expectedRevision)) return
+    const status = guestMailStatus(item)
+    if (!['pending','accepted','suppressed','not_sent','rate_limited','throttled'].includes(status)) return 'unconfirmed' as const
+    // A retirement may have committed while FOR UPDATE was waiting. Use a fresh statement.
+    if (item.kind === 'receipt') {
+      const [current] = await tx.select({ kind: payments.kind }).from(payments)
+        .where(and(eq(payments.id, id.slice('receipt:'.length)), eq(payments.bookingId, item.bookingId),
+          currentCash('overseas', payments.id)))
+      if (!current) return
+    }
     const age = item.attemptedAt ? Date.now() - item.attemptedAt.getTime() : Infinity
-    if (item.status === 'sending' && age < 60_000) return
-    if (item.status !== 'pending' && item.status !== 'sending' && (!resend || age < 60_000)) return
+    if (item.status !== 'pending' && (expectedRevision === undefined || age < 60_000)) {
+      if (status !== 'accepted' && status !== 'suppressed') return 'unconfirmed' as const
+      return
+    }
     if (item.kind === 'invitation') {
+      if (!item.recipient) return
       const [claim] = await tx.select({ id: bookings.id }).from(bookings)
         .innerJoin(overseasGuestClaims, eq(overseasGuestClaims.bookingId, bookings.id))
-        .where(and(eq(bookings.id, item.bookingId), sql`${bookings.customerId} IS NULL AND ${overseasGuestClaims.deadline} >= now()`))
-      if (!claim || !item.recipient) return
-      if (await reserveInvitationSend(tx, item.recipient, 'invite') !== 'reserved') {
-        await tx.update(mail).set({status:'rate_limited'}).where(eq(mail.id, id))
-        return
-      }
+        .where(and(eq(bookings.id, item.bookingId), eq(bookings.guestEmail,item.recipient), eq(bookings.status,'completed'),
+          confirmedGuestAddress(sql`${bookings.id}`, sql`${bookings.guestEmail}`),
+          sql`${bookings.customerId} IS NULL AND ${overseasGuestClaims.deadline} >= now()`))
+      if (!claim) return
+    }
+    const recipient = item.recipient ?? irisAddress()
+    if (!recipient || (!localEmailsDisabled() && !brevoSender())) {
+      await tx.update(mail).set({status:'not_sent'}).where(eq(mail.id, id))
+      return 'unconfirmed' as const
+    }
+    const budget = item.kind === 'invitation'
+      ? await reserveInvitationSend(tx, recipient, 'invite')
+      : localEmailsDisabled() ? 'reserved' : await reserveTransactionalSend(tx, 'overseas_document', id)
+    if (budget !== 'reserved') {
+      const limited = item.kind === 'invitation' && item.attempt > 0 ? 'throttled' : 'rate_limited'
+      await tx.update(mail).set({status:limited}).where(eq(mail.id, id))
+      return 'unconfirmed' as const
     }
     const [claimed] = await tx.update(mail).set({ status: 'sending', attemptedAt: new Date(),
-      recipient: item.recipient ?? irisAddress(), attempt: item.status === 'sending' ? item.attempt : item.attempt + 1 }).where(eq(mail.id, id)).returning()
+      recipient, attempt: item.attempt + 1 }).where(eq(mail.id, id)).returning()
     return claimed
   })
-  if (!row) return
-  let status = 'failed'
-  if (row.recipient) {
-    if (localEmailsDisabled()) status = 'suppressed'
-    else if (process.env.RESEND_API_KEY) {
-      try {
-        const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
-          from: process.env.EMAIL_FROM ?? 'Okim Dive <onboarding@resend.dev>', to: row.recipient,
-          subject: row.subject,
-          text: row.kind === 'invitation'
-            ? row.body.replace(/\n\/myokim$/, '\n' + new URL('/myokim', process.env.AUTH_URL ?? process.env.NEXT_PUBLIC_SITE_URL).href)
-            : row.body,
-        }, { idempotencyKey: row.id + '-' + row.attempt })
-        if (!error) status = 'accepted'
-      } catch { /* The portal retains the document and offers a retry. */ }
+  if (row === 'unconfirmed') return row
+  if (!row?.recipient || !row.attemptedAt) return
+  let text = row.body
+  if (row.kind === 'invitation') {
+    try {
+      const url = new URL('/myokim', process.env.AUTH_URL ?? process.env.NEXT_PUBLIC_SITE_URL)
+      text = text.replace(/\n\/myokim$/, '\n' + url.href)
+    } catch {
+      text = ''
     }
   }
-  await transactionDb.update(mail).set({ status }).where(and(eq(mail.id, id), eq(mail.attempt, row.attempt)))
+  const result = text ? await sendBrevoMail({ to: row.recipient, subject: row.subject, text }) : 'failed'
+  const status = result === 'failed' ? 'not_sent' : result
+  const [saved] = await transactionDb.update(mail).set({ status }).where(and(eq(mail.id, id), eq(mail.attempt, row.attempt),
+    eq(mail.status, 'sending'), eq(mail.attemptedAt, row.attemptedAt))).returning({id:mail.id})
+  if (!saved || (status !== 'accepted' && status !== 'suppressed')) return 'unconfirmed'
 }

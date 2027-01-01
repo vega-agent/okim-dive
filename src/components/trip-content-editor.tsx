@@ -3,7 +3,8 @@ import { useRef, useState } from 'react'
 import { isScheduledDeparture } from '@/lib/trip-sales'
 import { useLocale } from '@/lib/use-locale'
 import { updateTripContent } from '@/lib/trip-actions'
-import { DERIVED_FIELDS, DIFFICULTY_OPTIONS, contentCompleteness, deriveDisplay, publishBlockers, type DerivedDisplay, type Locale, type SerializedTrip } from '@/lib/trip-display'
+import { DERIVED_FIELDS, DIFFICULTY_OPTIONS, contentCompleteness, deriveDisplay, isTripReadOnly, publishBlockers, type DerivedDisplay, type Locale, type SerializedTrip } from '@/lib/trip-display'
+import { useTripEdit } from './trip-editor-feedback'
 import TripEditorNav from '@/components/trip-editor-nav'
 import CardHelp from '@/components/portal-card-help'
 import ListEditor from '@/components/list-editor'
@@ -47,14 +48,15 @@ export default function TripContentEditor({ trip, consumed, deposits }: { trip: 
   // Per-row translate (#47): the icon sits in the row, right of × / +, and
   // pulls the matching line from the other language instead of the whole list.
   const rowTranslate = (field: string) => ({ from: otherLang, to: lang, textFor: (i: number) => otherList(field)[i] ?? '' })
-  const cancelled = trip.status === 'cancelled'
+  const readOnly = isTripReadOnly(trip)
+  const { issue, feedback, submit, pending } = useTripEdit(trip)
   const scheduled = isScheduledDeparture(trip)
   const derived = scheduled ? deriveDisplay(trip, lang, deposits) : null
   const completeness = contentCompleteness(trip, lang)
   const val = (field: string): string => ((trip as unknown as Record<string, unknown>)[`${field}${suffix}`] as string | null) ?? ''
   const listVal = (field: string): string[] => ((trip as unknown as Record<string, unknown>)[`${field}${suffix}`] as string[] | null) ?? []
   const difficultyCurrent = DIFFICULTY_OPTIONS.find(o => o[lang] === val('difficulty'))?.value ?? ''
-  const blockers = scheduled ? publishBlockers(trip, deposits) : []
+  const blockers = issue?.status === 'blocked' ? issue.blockers : scheduled && !readOnly ? publishBlockers(trip, deposits) : []
   const cflag = (field: string) => {
     const hits = blockers.filter(b => b.fields?.includes(`content:${field}:${lang}`))
     return { cls: hits.length ? ' field-blocked' : '', tip: hits.length ? hits.map(b => t(b.en, b.zh)).join(' · ') : undefined }
@@ -62,33 +64,35 @@ export default function TripContentEditor({ trip, consumed, deposits }: { trip: 
   const fSummary = cflag('summary')
 
   return <main className="ocean-journey portal trip-editor" data-locale-managed><div className="container">
-    <TripEditorNav trip={trip} active="content" consumed={consumed} actions={cancelled ? undefined :
-      <IconAction type="submit" form="trip-content-form" tip={t('Save content', '保存内容')}>{icons.save}</IconAction>} />
+    <TripEditorNav trip={trip} active="content" consumed={consumed} actions={readOnly ? undefined :
+      <IconAction type="submit" form="trip-content-form" disabled={pending} tip={t('Save content', '保存内容')}>{icons.save}</IconAction>} />
+
+    {feedback}
 
     <div className="portal-card content-lang-card">
       <div className="portal-card-head">
         <h2>{t('Editing language', '编辑语言')}</h2>
         <CardHelp id="content-help" label={t('Help: content editing', '帮助：内容编辑')}>
-          <p>{t('One language at a time — never mixed. Publishing requires both languages complete.', '每次只编辑一种语言——绝不混排。发布要求两种语言均完整。')}</p>
+          {scheduled && !readOnly && <p>{t('Complete both languages before publishing.', '发布前请补全两种语言的内容。')}</p>}
           {scheduled && <p>{t('Display lines (dates, price, deposit…) are auto-written from Settings in both languages.', '展示文案（日期、价格、订金等）由设置页自动生成两种语言。')}</p>}
         </CardHelp>
       </div>
       <div className="kind-pills" role="group" aria-label={t('Editing language', '编辑语言')}>
-        {(['en', 'zh'] as const).map(l => <button key={l} type="button" className={`kind-pill content-lang-pill${lang === l ? ' active' : ''}`} aria-pressed={lang === l} onClick={() => setLang(l)}>
-          <span>{l === 'en' ? 'English' : '中文'}</span>
+        {(['en', 'zh'] as const).map(l => <button key={l} type="button" className={`kind-pill content-lang-pill${lang === l ? ' active' : ''}`} aria-pressed={lang === l} disabled={pending} onClick={() => setLang(l)}>
+          <span>{l === 'en' ? t('English', '英文') : t('Chinese', '中文')}</span>
         </button>)}
       </div>
-      {scheduled && completeness.missingRequired.length > 0 && <p className="portal-hint">{t('Required fields still empty in this language — publishing stays blocked until both languages are complete.', '此语言仍有必填项为空——两种语言都完整后才能发布。')}</p>}
+      {scheduled && !readOnly && completeness.missingRequired.length > 0 && <p className="portal-hint">{t('Required fields still empty in this language — publishing stays blocked until both languages are complete.', '此语言仍有必填项为空——两种语言都完整后才能发布。')}</p>}
     </div>
 
-    <form id="trip-content-form" action={updateTripContent} ref={formRef} key={`${lang}-${trip.updatedAt}`} className="trip-editor-form">
+    <form id="trip-content-form" method="post" onSubmit={submit(updateTripContent)} ref={formRef} key={`${lang}-${trip.updatedAt}`} className="trip-editor-form">
       <input type="hidden" name="tripId" value={trip.id} />
       <input type="hidden" name="locale" value={lang} />
-      <fieldset disabled={cancelled} className="trip-editor-fieldset">
+      <fieldset disabled={readOnly} className="trip-editor-fieldset">
 
         <section className="portal-card">
-          <h2>{lang === 'zh' ? '行程内容（中文）' : 'Trip content (English)'}</h2>
-          <p className="portal-hint">{t('Trip name', '行程名称')}: <strong>{lang === 'zh' ? trip.titleZh || trip.titleEn : trip.titleEn}</strong> · {t('edit the name in Settings', '名称请在设置页编辑')}</p>
+          <h2>{lang === 'zh' ? t('Trip content (Chinese)', '行程内容（中文）') : t('Trip content (English)', '行程内容（英文）')}</h2>
+          <p className="portal-hint">{t('Trip name', '行程名称')}: <strong>{lang === 'zh' ? trip.titleZh || trip.titleEn : trip.titleEn}</strong>{!readOnly && <> · {t('edit the name in Settings', '名称请在设置页编辑')}</>}</p>
           <div className="booking-form portal-form">
             <div className={`translate-field ta span-2${fSummary.cls}`} data-tip={fSummary.tip}>
               <label htmlFor="content-summary"><span>{t('Summary', '简介')}{fSummary.tip && <span className="blocker-dot" aria-hidden="true" />}</span></label>
@@ -117,7 +121,7 @@ export default function TripContentEditor({ trip, consumed, deposits }: { trip: 
             <div className="portal-field">
               <span className="portal-field-label" id="difficulty-label">{t('Difficulty', '难度')}</span>
               <div className="kind-pills" role="radiogroup" aria-labelledby="difficulty-label">
-                {DIFFICULTY_OPTIONS.map(o => <label key={o.value} className="kind-pill"><input type="radio" name="difficulty" value={o.value} defaultChecked={difficultyCurrent === o.value} /><span>{o[lang]}</span></label>)}
+                {DIFFICULTY_OPTIONS.map(o => <label key={o.value} className="kind-pill"><input type="radio" name="difficulty" value={o.value} defaultChecked={difficultyCurrent === o.value} /><span>{o[uiLocale]}</span></label>)}
               </div>
             </div>
           </div>

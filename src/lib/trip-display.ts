@@ -13,6 +13,23 @@ export const messageAudienceStatuses = (audience: string): MessageBookingStatus[
     ? ['awaiting_deposit', 'payment_claimed', 'deposit_verified', 'confirmed']
     : ['deposit_verified', 'confirmed']
 
+export function messageReach(
+  messages: {id:string; audience:string; updatedAt:Date}[],
+  divers: {id:string; customerId:string|null; status:string}[],
+  reads: {messageId:string; customerId:string; seenAt:Date}[],
+) {
+  const stats: Record<string, {seen:number; total:number; guestIds:string[]}> = {}
+  for (const message of messages) {
+    const statuses: readonly string[] = messageAudienceStatuses(message.audience)
+    const audience = divers.filter(d => statuses.includes(d.status))
+    const members = new Set(audience.flatMap(d => d.customerId ? [d.customerId] : []))
+    const guestIds = audience.filter(d => !d.customerId).map(d => d.id)
+    const seen = reads.filter(r => r.messageId === message.id && r.seenAt >= message.updatedAt && members.has(r.customerId)).length
+    stats[message.id] = {seen, total: members.size, guestIds}
+  }
+  return stats
+}
+
 export function slotsConsumed(bookingStatuses: string[]): number {
   return bookingStatuses.filter(s => (SLOT_STATUSES as readonly string[]).includes(s)).length
 }
@@ -51,6 +68,39 @@ function utcDate(value: string | Date | null): Date | null {
   return Number.isFinite(d.getTime()) ? d : null
 }
 
+/** Civil days at the destination, independent of the reader's time zone. */
+export type BookingDeparture = { titleEn: string; titleZh: string; start: string; end: string }
+
+type TravelDates = Pick<BookingDeparture, 'start' | 'end'>
+type DepartureFacts = Pick<TripFacts, 'travelStart' | 'travelEnd' | 'departureTimezone'>
+
+function travelDatesFor(trip: DepartureFacts): TravelDates | null {
+  const first = utcDate(trip.travelStart)
+  const last = utcDate(trip.travelEnd)
+  if (!first || !last || last < first) return null
+  return { start: localCalendarDate(first, trip.departureTimezone), end: localCalendarDate(last, trip.departureTimezone) }
+}
+
+export function bookingDeparture(trip: DepartureFacts & Pick<TripContent, 'titleEn' | 'titleZh'>): BookingDeparture | null {
+  const dates = travelDatesFor(trip)
+  return dates && { titleEn: trip.titleEn, titleZh: trip.titleZh, ...dates }
+}
+
+export function formatTravelDates({ start, end }: TravelDates, locale: Locale): string {
+  const [sy, sm, sd] = start.split('-').map(Number)
+  const [ey, em, ed] = end.split('-').map(Number)
+  if (locale === 'zh') {
+    if (start === end) return `${sy}年${sm}月${sd}日`
+    return sy === ey && sm === em
+      ? `${sy}年${sm}月${sd}–${ed}日`
+      : `${sy}年${sm}月${sd}日–${ey === sy ? '' : `${ey}年`}${em}月${ed}日`
+  }
+  if (start === end) return `${sd} ${MONTHS_EN[sm - 1]} ${sy}`
+  return sy === ey && sm === em
+    ? `${sd}–${ed} ${MONTHS_EN[sm - 1]} ${sy}`
+    : `${sd} ${MONTHS_EN[sm - 1]}${ey === sy ? '' : ` ${sy}`} – ${ed} ${MONTHS_EN[em - 1]} ${ey}`
+}
+
 /** Display lines auto-written from Settings facts, in the requested language. */
 export type TripDeposit = { amount: string; dueDate: string | null }
 
@@ -72,26 +122,11 @@ export function buildTripStages(facts: TripFacts, deposits: TripDeposit[]): Stag
 export function deriveDisplay(facts: TripFacts, locale: Locale, deposits: TripDeposit[]): DerivedDisplay {
   const price = Number(facts.priceAmount)
   const balance = (parseMoneyMinor(String(facts.priceAmount)) - deposits.reduce((sum, row) => sum + parseMoneyMinor(row.amount), 0)) / 100
-  const start = utcDate(facts.travelStart)
-  const end = utcDate(facts.travelEnd)
-
-  let travelDates = ''
+  const dates = travelDatesFor(facts)
+  const travelDates = dates ? formatTravelDates(dates, locale) : ''
   let duration = ''
-  if (start && end) {
-    const civilStart = new Date(localCalendarDate(start,facts.departureTimezone)+'T00:00:00Z')
-    const civilEnd = new Date(localCalendarDate(end,facts.departureTimezone)+'T00:00:00Z')
-    const sy = civilStart.getUTCFullYear(), sm = civilStart.getUTCMonth(), sd = civilStart.getUTCDate()
-    const ey = civilEnd.getUTCFullYear(), em = civilEnd.getUTCMonth(), ed = civilEnd.getUTCDate()
-    if (locale === 'zh') {
-      travelDates = sy === ey && sm === em
-        ? `${sy}年${sm + 1}月${sd}–${ed}日`
-        : `${sy}年${sm + 1}月${sd}日–${ey === sy ? '' : `${ey}年`}${em + 1}月${ed}日`
-    } else {
-      travelDates = sy === ey && sm === em
-        ? `${sd}–${ed} ${MONTHS_EN[sm]} ${sy}`
-        : `${sd} ${MONTHS_EN[sm]}${ey === sy ? '' : ` ${sy}`} – ${ed} ${MONTHS_EN[em]} ${ey}`
-    }
-    const days = Math.max(1, Math.round((civilEnd.getTime() - civilStart.getTime()) / 86_400_000) + 1)
+  if (dates) {
+    const days = (Date.parse(dates.end) - Date.parse(dates.start)) / 86_400_000 + 1
     const nights = Math.max(0, days - 1)
     duration = locale === 'zh' ? `${days}天${nights}夜` : `${days} ${days === 1 ? 'day' : 'days'} / ${nights} ${nights === 1 ? 'night' : 'nights'}`
   }
@@ -159,6 +194,12 @@ export function contentCompleteness(trip: TripContent, locale: Locale): { done: 
 
 export type Blocker = { en: string; zh: string; fields?: string[] }
 
+export const tripDateOrderBlocker: Blocker = {
+  en: 'Choose a return date on or after departure.',
+  zh: '结束日期不能早于出发日期。',
+  fields: ['travelStart', 'travelEnd'],
+}
+
 /** Server-side publish gate (TRIP-MANAGEMENT-SPEC §6): facts + both languages complete. */
 export function publishBlockers(trip: TripFacts & TripContent, deposits: TripDeposit[]): Blocker[] {
   const blockers: Blocker[] = []
@@ -186,7 +227,7 @@ export function publishBlockers(trip: TripFacts & TripContent, deposits: TripDep
   const start = utcDate(trip.travelStart)
   const end = utcDate(trip.travelEnd)
   if (!start || !end) blockers.push({ en: 'Set travel start and end dates', zh: '请设置行程出发和结束日期', fields: ['travelStart', 'travelEnd'] })
-  else if (end < start) blockers.push({ en: 'End date must be after start date', zh: '结束日期必须晚于出发日期', fields: ['travelStart', 'travelEnd'] })
+  else if (end < start) blockers.push(tripDateOrderBlocker)
   for (const locale of ['en', 'zh'] as const) {
     const { missingRequired } = contentCompleteness(trip, locale)
     if (missingRequired.length) {
@@ -198,10 +239,13 @@ export function publishBlockers(trip: TripFacts & TripContent, deposits: TripDep
         itinerary: { en: 'itinerary', zh: '行程' },
         included: { en: 'included items', zh: '费用包含' },
       }
-      const list = missingRequired.map(f => names[f][locale]).join(locale === 'zh' ? '、' : ', ')
-      blockers.push(locale === 'zh'
-        ? { en: `Chinese content missing: ${missingRequired.map(f => names[f].en).join(', ')}`, zh: `中文内容缺少：${list}`, fields: missingRequired.map(f => `content:${f}:zh`) }
-        : { en: `English content missing: ${list}`, zh: `英文内容缺少：${list}`, fields: missingRequired.map(f => `content:${f}:en`) })
+      const enList = missingRequired.map(f => names[f].en).join(', ')
+      const zhList = missingRequired.map(f => names[f].zh).join('、')
+      blockers.push({
+        en: `${locale === 'zh' ? 'Chinese' : 'English'} content missing: ${enList}`,
+        zh: `${locale === 'zh' ? '中文' : '英文'}内容缺少：${zhList}`,
+        fields: missingRequired.map(f => `content:${f}:${locale}`),
+      })
     }
   }
   return blockers
@@ -250,16 +294,20 @@ export type SerializedTrip = Omit<TripFacts, 'travelStart' | 'travelEnd'> & Trip
   updatedAt: string
 }
 
+export function isTripReadOnly(trip: { status: string }) {
+  return trip.status === 'cancelled' || trip.status === 'completed'
+}
+
 /** Launch state shown in the portal list, derived without manual status flips. */
 export function tripDisplayState(trip: { status: string; published: boolean; salesMode?: SalesMode }, consumed: number, capacity: number):
   { key: string; en: string; zh: string; tone: 'pending' | 'ok' | 'bad' | 'neutral' } {
   if (trip.salesMode === 'historical_demo') return {key:'historical_demo',en:'Historical sample',zh:'历史示例',tone:'neutral'}
   if (trip.status === 'cancelled') return { key: 'cancelled', en: 'Cancelled', zh: '已取消', tone: 'bad' }
   if (trip.status === 'completed') return { key: 'completed', en: 'Completed', zh: '已完成', tone: 'neutral' }
-  if (trip.status === 'departed') return { key: 'departed', en: 'Departed', zh: '已出发', tone: 'neutral' }
   if (trip.salesMode === 'on_demand' && trip.published) return {key:'on_request',en:'On request',zh:'按需安排',tone:'pending'}
   if (trip.status === 'draft') return { key: 'draft', en: 'Draft', zh: '草稿', tone: 'neutral' }
-  if (!trip.published) return { key: 'closed', en: 'Closed', zh: '已关闭', tone: 'neutral' }
+  if (!trip.published) return { key: 'closed', en: 'Unpublished', zh: '未发布', tone: 'neutral' }
+  if (trip.status === 'departed') return { key: 'departed', en: 'Departed', zh: '已出发', tone: 'neutral' }
   if (trip.status === 'on_request') return { key: 'on_request', en: 'On request', zh: '按需安排', tone: 'pending' }
   if (trip.status === 'full' || consumed >= capacity) return { key: 'full', en: 'Full', zh: '已满员', tone: 'pending' }
   return { key: 'open', en: 'Open for booking', zh: '开放预订', tone: 'ok' }

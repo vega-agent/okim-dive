@@ -1,3 +1,4 @@
+import { currentCash } from './payment-history'
 import { eq, sql } from 'drizzle-orm'
 import { tiomanParticipants as diver, tiomanAllocations as allocation, tiomanRefunds as refund } from '../db/schema'
 import type { CalendarTransaction } from './instructor-availability'
@@ -42,8 +43,8 @@ export function parseTiomanCash(total: string, rows: unknown) {
   return { totalMinor, allocations }
 }
 
-const gross = sql`(SELECT coalesce(sum(${allocation.amountMinor}),0) FROM ${allocation} WHERE ${allocation.participantId}=${diver.id})`
-const refunded = sql`(SELECT coalesce(sum(${refund.amountMinor}),0) FROM ${refund} JOIN ${allocation} ON ${allocation.id}=${refund.allocationId} WHERE ${allocation.participantId}=${diver.id})`
+const gross = sql`(SELECT coalesce(sum(${allocation.amountMinor}),0) FROM ${allocation} WHERE ${allocation.participantId}=${diver.id} AND ${currentCash('tioman', allocation.transferId)})`
+const refunded = sql`(SELECT coalesce(sum(${refund.amountMinor}),0) FROM ${refund} JOIN ${allocation} ON ${allocation.id}=${refund.allocationId} WHERE ${allocation.participantId}=${diver.id} AND ${currentCash('tioman', allocation.transferId)})`
 const net = sql`(${gross}-${refunded})`
 const visitCharges = sql<number>`(SELECT coalesce(sum(v.charge_minor),0) FROM tioman_visits v
   WHERE v.participant_id=tioman_participants.id)`

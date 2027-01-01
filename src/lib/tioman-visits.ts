@@ -1,3 +1,4 @@
+import { currentCash } from './payment-history'
 import { randomUUID } from 'node:crypto'
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { tiomanVisits as visit, type TiomanKind } from '@/db/schema'
@@ -95,6 +96,6 @@ export async function verifyTiomanStartPayment(
       SELECT sum(f.amount_minor) FROM tioman_refunds f WHERE f.allocation_id=a.id AND f.bank_date <= ${startDay}::date
     ),0)),0) >= ${requiredMinor} AS settled
     FROM tioman_allocations a JOIN tioman_transfers t ON t.id=a.transfer_id
-    WHERE a.participant_id=${participantId} AND t.bank_date <= ${startDay}::date`)
+    WHERE a.participant_id=${participantId} AND ${currentCash('tioman', sql`t.id`)} AND t.bank_date <= ${startDay}::date`)
   return rows[0].settled
 }

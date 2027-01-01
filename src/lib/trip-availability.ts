@@ -1,4 +1,4 @@
-import { localCalendarDate } from './payment-schedule'
+import { bookingDeparture } from './trip-display'
 import { isScheduledDeparture } from './trip-sales'
 import type { trips } from '../db/schema'
 
@@ -21,6 +21,7 @@ export function publicTripStatus(trip: Trip, consumed: number, hasSchedule: bool
   if (trip.salesMode === 'on_demand') return 'on_request'
   if (trip.status !== 'open' && trip.status !== 'full') return trip.status
   if (!isScheduledDeparture(trip)) return 'on_request'
-  if (!hasSchedule || !trip.travelStart || today >= localCalendarDate(trip.travelStart, trip.departureTimezone)) return 'booking_closed'
+  const departure = hasSchedule ? bookingDeparture(trip) : null
+  if (!departure || today >= departure.start) return 'booking_closed'
   return trip.status === 'full' || consumed >= trip.capacity ? 'full' : 'open'
 }

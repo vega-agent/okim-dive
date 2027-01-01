@@ -29,7 +29,7 @@ import { markMessageRead } from '@/lib/message-actions'
 import { RENTAL_NOTICE, equipmentFromProfile, type Equipment } from '@/lib/diver-equipment'
 
 type Receipt = { id: string; receiptNo: string; kind: string; amount: string; currency: string }
-type BookingMessage = { id: string; label: string; subjectEn: string; subjectZh: string; bodyEn: string; bodyZh: string; publishedAt: string; seen: boolean }
+type BookingMessage = { id: string; label: string; subjectEn: string; subjectZh: string; bodyEn: string; bodyZh: string; publishedAt: string; version:string; seen: boolean }
 type Booking = {
   instructions: TransferInstructions | null
   summary: BookingPaymentSummary | null
@@ -113,12 +113,12 @@ function BookingGroup({ b, profile, locale }: { b: Booking; profile: Record<stri
   const [pending, setPending] = useState(false)
   // Trip messages feed (TRIP-MESSAGES-SPEC): static unread dot until opened;
   // opening marks the message seen (instructor-only seen counts).
-  const [seenIds, setSeenIds] = useState<string[]>(() => b.messages.filter(m => m.seen).map(m => m.id))
-  const unreadCount = b.messages.filter(m => !seenIds.includes(m.id)).length
-  const openMessage = (id: string, open: boolean) => {
-    if (!open || seenIds.includes(id)) return
-    setSeenIds(ids => [...ids, id])
-    void markMessageRead(id)
+  const unreadCount = b.messages.filter(m => !m.seen).length
+  const openMessage = (message: BookingMessage, open: boolean) => {
+    if (!open || message.seen) return
+    // Only the server can mark the displayed revision as read. On a failed
+    // request leave its dot visible so the diver can reopen it.
+    void markMessageRead(message.id, message.version).catch(() => {})
   }
   const editable = b.equipment?.editable ?? false
   const cutoff = b.equipment?.cutoffAt
@@ -157,9 +157,9 @@ function BookingGroup({ b, profile, locale }: { b: Booking; profile: Record<stri
       <div className="my-subcard-body">
         <ul className="msg-feed">
           {b.messages.map(m => {
-            const unread = !seenIds.includes(m.id)
-            return <li key={m.id}>
-              <details onToggle={e => openMessage(m.id, (e.currentTarget as HTMLDetailsElement).open)}>
+            const unread = !m.seen
+            return <li key={m.id + m.version}>
+              <details onToggle={e => openMessage(m, (e.currentTarget as HTMLDetailsElement).open)}>
                 <summary>
                   {unread && <span className="msg-unread-dot" aria-label={t('Unread', '未读')} />}
                   <span className="status-badge tone-neutral">{m.label}</span>

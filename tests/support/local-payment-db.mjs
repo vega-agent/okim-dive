@@ -32,6 +32,8 @@ export async function withLocalTripActions(check) {
   const { db, pool } = createLocalPaymentDb()
   const rollback = new Error('Rollback successful test')
   const actor = 'trip-test-' + randomUUID()
+  const previousOwner = process.env.OKIM_REGISTRATION_OWNER_USER_ID
+  const previousInstructors = process.env.AUTH_INSTRUCTOR_EMAILS
   const originals = new Map()
   const replace = (id, exports) => {
     const filename = require.resolve(id)
@@ -48,11 +50,16 @@ export async function withLocalTripActions(check) {
     await db.transaction(async tx => {
       const { rows: [target] } = await tx.execute(sql`select current_database() as db, current_user as role, host(inet_server_addr()) as host, inet_server_port() as port`)
       if (target.db !== 'okim_task3_rehearsal' || target.role !== 'okim_payment_test' || target.host !== '127.0.0.1' || target.port !== 55433) throw Error('Unexpected test database')
+      const email = actor + '@example.com'
+      process.env.OKIM_REGISTRATION_OWNER_USER_ID = actor
+      process.env.AUTH_INSTRUCTOR_EMAILS = email
+      await tx.insert(schema.users).values({ id: actor, email, role: 'instructor', emailVerified: new Date() })
+      replace('../../src/auth.ts', { auth: async () => ({ user: { id: actor, email, role: 'instructor' } }) })
       replace('../../src/db/index.ts', { db: tx, transactionDb: tx })
       replace('../../src/lib/portal-actions.ts', { requireInstructor: async () => actor })
       replace('next/cache', { revalidatePath() {} })
       replace('next/navigation', { redirect(path) { throw Object.assign(new Error('Redirect'), { path }) } })
-      for (const source of ['payment-queries', 'booking-lifecycle', 'trip-actions', 'seamless-actions']) replace('../../src/lib/' + source + '.ts')
+      for (const source of ['payment-queries', 'booking-lifecycle', 'registration-owner', 'trip-actions', 'seamless-actions']) replace('../../src/lib/' + source + '.ts')
       const tripActions = require('../../src/lib/trip-actions.ts')
       const { registerInterest } = require('../../src/lib/seamless-actions.ts')
       await check({ actor, tx, tripActions, registerInterest })
@@ -61,6 +68,10 @@ export async function withLocalTripActions(check) {
   } catch (error) {
     if (error !== rollback) throw error
   } finally {
+    if (previousOwner === undefined) delete process.env.OKIM_REGISTRATION_OWNER_USER_ID
+    else process.env.OKIM_REGISTRATION_OWNER_USER_ID = previousOwner
+    if (previousInstructors === undefined) delete process.env.AUTH_INSTRUCTOR_EMAILS
+    else process.env.AUTH_INSTRUCTOR_EMAILS = previousInstructors
     for (const [id, original] of originals) {
       if (original) require.cache[id] = original
       else delete require.cache[id]

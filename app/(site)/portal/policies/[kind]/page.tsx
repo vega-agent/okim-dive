@@ -1,5 +1,6 @@
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { requirePortalSession } from '@/lib/portal-session'
+import { registrationOwner } from '@/lib/registration-owner'
 import { db } from '@/db'
 import { policyVersions } from '@/db/schema'
 import { desc, eq } from 'drizzle-orm'
@@ -11,6 +12,7 @@ export default async function PolicyEditorPage({ params: paramsPromise, searchPa
   const params = await paramsPromise
   const searchParams = await searchParamsPromise
   await requirePortalSession()
+  if (!await registrationOwner()) redirect('/portal')
   if (!db) throw new Error('Database unavailable')
   if (!(POLICY_KINDS as readonly string[]).includes(params.kind)) notFound()
   const kind = params.kind as PolicyKind

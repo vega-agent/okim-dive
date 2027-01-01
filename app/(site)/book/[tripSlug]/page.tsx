@@ -8,29 +8,39 @@ import { db } from '@/db'
 import { bookings, customers, policyVersions } from '@/db/schema'
 import SiteFooter from '@/components/site-footer'
 import { getPublishedTripOffer } from '@/lib/trip-offer'
-import { SLOT_STATUSES } from '@/lib/trip-display'
+import { bookingDeparture, SLOT_STATUSES } from '@/lib/trip-display'
+import { completeBookingPolicy } from '@/lib/booking-validation'
 import { offerFingerprint } from '@/lib/booking-reservation'
 import { getTripRequirements } from '@/lib/trip-requirements'
 import BookingWizard, { BookingAvailability, BookingHero } from '@/components/booking-wizard'
-import CustomerSetup from '@/components/customer-setup'
 
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = { title: 'Book a trip - Okim Dive' }
 
-export default async function BookPage({ params: paramsPromise }: { params: Promise<{ tripSlug: string }> }) {
+export default async function BookPage({ params: paramsPromise, searchParams }: {
+  params: Promise<{ tripSlug: string }>
+  searchParams: Promise<{ signIn?: string; priority?: string }>
+}) {
   const params = await paramsPromise
+  const { signIn, priority } = await searchParams
+  const signInRequested = signIn === '1'
   if (!db) notFound()
   const offer = await getPublishedTripOffer(params.tripSlug)
+  // The last seat may go while a member still has the invitation open.
+  if (signInRequested && offer?.status !== 'open') redirect('/myokim')
   if (!offer) notFound()
   const { trip, stages, today, status } = offer
   if (!isScheduledDeparture(trip)) redirect(tripEnquiryHref(trip))
 
   const session = await auth()
-  const policies = await db.select().from(policyVersions).orderBy(desc(policyVersions.version))
+  const policies = await db.selectDistinctOn([policyVersions.kind], {
+    kind: policyVersions.kind, id: policyVersions.id, version: policyVersions.version,
+    bodyEn: policyVersions.bodyEn, bodyZh: policyVersions.bodyZh,
+  }).from(policyVersions).orderBy(policyVersions.kind, desc(policyVersions.version))
   const refund = policies.find((p) => p.kind === 'refund')
   const terms = policies.find((p) => p.kind === 'terms')
-  if (!refund || !terms) notFound()
+  const privacy = policies.find((p) => p.kind === 'privacy')
 
   let diverProfile: {agency?:string;level?:string;agencyOther?:string;levelOther?:string;dives?:number;phone?:string} | undefined
   let equipmentProfile: unknown
@@ -48,41 +58,50 @@ export default async function BookPage({ params: paramsPromise }: { params: Prom
       eq(bookings.customerId, session.user.customerId), inArray(bookings.status, [...SLOT_STATUSES]))).limit(1) : []
   const reserved = ownBooking.length > 0
   const full = status === 'full'
-  const bookable = status === 'open' && !reserved
+  const departure = bookingDeparture(trip)
+  const bookable = status === 'open' && !reserved && departure !== null
+  const policy = completeBookingPolicy(refund) && completeBookingPolicy(terms) && completeBookingPolicy(privacy)
+    ? { refund, terms, privacy } : null
+  // Consume the invitation flag before checkout. Revalidation after the last
+  // seat is booked must keep the guest's confirmation on this page.
+  if (signInRequested) {
+    if (!bookable || !policy) redirect('/myokim')
+    redirect('/book/' + encodeURIComponent(trip.slug) + '#booking-email')
+  }
   // '' = name setup pending (unique diver names, owner decision 2026-11-21).
   const needsSetup = Boolean(session?.user?.customerId) && customerName === ''
 
   return (
     <>
       <BookingHero />
-        <main className="ocean-journey">
+      <main className="ocean-journey">
         <section className="trips-section">
           <div className="container">
-            {bookable && needsSetup ? <CustomerSetup /> : (
-              <BookingWizard
-                key={JSON.stringify([trip.slug, session?.user?.id])}
-                unavailable={bookable ? null : (
-                  <BookingAvailability full={full} reserved={reserved}
-                    slug={trip.slug} titleEn={trip.titleEn} titleZh={trip.titleZh} />
-                )}
-                slug={trip.slug}
-                titleEn={trip.titleEn}
-                titleZh={trip.titleZh}
-                priceDisplay={trip.currency + ' ' + Number(trip.priceAmount).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                currency={trip.currency} stages={stages} today={today}
-                requirements={getTripRequirements(trip)}
-                requirementsTextEn={trip.requirementsTextEn}
-                requirementsTextZh={trip.requirementsTextZh}
-                acceptedOffer={offerFingerprint(trip, stages)}
-                authenticated={Boolean(session?.user)}
-                diverProfile={diverProfile}
-                equipmentProfile={equipmentProfile}
-                customerName={customerName}
-                sessionEmail={session?.user?.email ?? ''}
-                refund={{ id: refund.id, version: refund.version, bodyEn: refund.bodyEn, bodyZh: refund.bodyZh }}
-                terms={{ id: terms.id, version: terms.version, bodyEn: terms.bodyEn, bodyZh: terms.bodyZh }}
-              />
-            )}
+            <BookingWizard
+              key={JSON.stringify([trip.slug, session?.user?.id, session?.user?.customerId, session?.user?.email])}
+              resumeWaitlist={priority === '1'}
+              canUseWaitlist={(full || bookable) && !reserved && departure !== null}
+              needsSetup={needsSetup}
+              unavailable={bookable ? null : (
+                <BookingAvailability full={full} reserved={reserved}
+                  slug={trip.slug} titleEn={trip.titleEn} titleZh={trip.titleZh} />
+              )}
+              slug={trip.slug}
+              reviewId={crypto.randomUUID()}
+              departure={departure}
+              currency={trip.currency} stages={stages} today={today}
+              requirements={getTripRequirements(trip)}
+              requirementsTextEn={trip.requirementsTextEn}
+              requirementsTextZh={trip.requirementsTextZh}
+              acceptedOffer={offerFingerprint(trip, stages)}
+              authenticated={Boolean(session?.user)}
+              customerId={session?.user?.customerId ?? null}
+              diverProfile={diverProfile}
+              equipmentProfile={equipmentProfile}
+              customerName={customerName}
+              sessionEmail={session?.user?.email ?? ''}
+              policies={policy}
+            />
           </div>
         </section>
       </main>

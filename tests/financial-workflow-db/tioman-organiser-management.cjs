@@ -252,6 +252,7 @@ test('recording attendance closes new link allocations while preserving a prior 
         payerPhone: '555',
         bankDate: '2025-03-01',
         reference: randomUUID(),
+        receivingAccount: 'Main', bankId: randomUUID(),
         total: '100',
         shopReconfirmed: 'on',
         allocations: JSON.stringify([{ participantId: places[0].id, amount: '100' }]),

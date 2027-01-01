@@ -1,11 +1,12 @@
 // M2 port of legacy-static/about.html (design preserved verbatim).
-import type { Metadata } from 'next'
+import { publicMetadata } from '@/lib/public-metadata'
+import Image from 'next/image'
 import SiteFooter from '@/components/site-footer'
 
-export const metadata: Metadata = {
+export const metadata = publicMetadata('about', {
   title: 'About Us - Okim Dive',
   description: 'A personal approach to learning, diving, and the world beneath the surface. Meet Iris and the story of Okim Dive in Tioman, Malaysia.',
-}
+})
 
 export default function AboutPage() {
   return (
@@ -75,21 +76,21 @@ export default function AboutPage() {
               </div>
               <div className="story-principles">
                 <article className="story-principle">
-                  <div className="principle-graphic" aria-hidden="true"><img src="/assets/images/about-mission.png" alt="" /></div>
+                  <div className="principle-graphic" aria-hidden="true"><Image src="/assets/images/about-mission.png" alt="" width={117} height={117} sizes="117px" quality={95} /></div>
                   <div>
                     <h3>Our Mission</h3>
                     <p>To help more people feel at home in the water and discover the world beneath the surface.</p>
                   </div>
                 </article>
                 <article className="story-principle">
-                  <div className="principle-graphic" aria-hidden="true"><img src="/assets/images/about-values.png" alt="" /></div>
+                  <div className="principle-graphic" aria-hidden="true"><Image src="/assets/images/about-values.png" alt="" width={117} height={117} sizes="117px" quality={95} /></div>
                   <div>
                     <h3>Our Values</h3>
                     <p>Careful guidance, respect for nature, and thoughtful attention to every diver.</p>
                   </div>
                 </article>
                 <article className="story-principle">
-                  <div className="principle-graphic" aria-hidden="true"><img src="/assets/images/about-promise.png" alt="" /></div>
+                  <div className="principle-graphic" aria-hidden="true"><Image src="/assets/images/about-promise.png" alt="" width={117} height={117} sizes="117px" quality={95} /></div>
                   <div>
                     <h3>Our Promise</h3>
                     <p>A welcoming experience shaped around your goals, comfort, and curiosity.</p>

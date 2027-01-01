@@ -1,5 +1,13 @@
+import { receiptReference } from '@/lib/payment-documents'
+import { cashKey, evidenceHint, type BankEvidence } from '@/lib/payment-evidence'
+import type { CorrectionImpact, SavedCorrection } from '@/lib/payment-correction-actions'
+import { tiomanReceipts } from '@/db/schema'
+import { guestMailRevision, guestMailStatus } from '@/lib/overseas-guest-mail'
+import { currentGuestMail } from '@/lib/payment-history'
+import { instructorAccess } from '@/lib/instructor-access'
 import { registrationOwner } from '@/lib/registration-owner'
 import { requirePortalSession } from '@/lib/portal-session'
+import { getTripWaitlists } from '@/lib/trip-waitlist-actions'
 import { missingAcknowledgment } from '@/lib/booking-notifications'
 import { readPaymentBooks } from '@/lib/payment-queries'
 import { readIssuedTiomanLots } from '@/lib/tioman-issued-lots'
@@ -10,10 +18,10 @@ import {readTiomanPortal} from '@/lib/tioman-portal-data'
 import {tiomanInquiryKind} from '@/lib/tioman-options'
 import { db } from '@/db'
 import { auditLog, inquiries, pointsLedger, customers, trips, settings, policyVersions, tripMessages, messageReads } from '@/db/schema'
-import { slotsConsumed } from '@/lib/trip-display'
+import { bookingDeparture, messageReach, slotsConsumed } from '@/lib/trip-display'
 import DiverUpdates from '@/components/diver-updates'
 import { overseasGuestClaims, overseasGuestMail, users } from '@/db/schema'
-import { desc, isNull } from 'drizzle-orm'
+import { desc, eq, isNull, ne, or } from 'drizzle-orm'
 import PortalView from '@/components/portal-view'
 import '../../../styles/portal-tabs.css'
 
@@ -21,21 +29,29 @@ export const dynamic = 'force-dynamic'
 export default async function PortalPage() {
   await requirePortalSession()
   if (!db) throw new Error('Database unavailable')
-  const manageInvitations = Boolean(await registrationOwner())
-  const [book, queue, ledger, customerRows, tripRows, settingRows, policyRows, messageRows, readRows, auditRows, tioman, guestMail, claims] = await Promise.all([
-    readPaymentBooks({ instructor: true }), db.select({id:inquiries.id,name:inquiries.name,email:inquiries.email,whatsapp:inquiries.whatsapp,certification:inquiries.certification,preferredDates:inquiries.preferredDates,groupSize:inquiries.groupSize,interest:inquiries.interest,interestDetail:inquiries.interestDetail,message:inquiries.message,status:inquiries.status,tripId:inquiries.tripId}).from(inquiries), db.select().from(pointsLedger).orderBy(desc(pointsLedger.createdAt), desc(pointsLedger.id)),
+  const isOwner = Boolean(await registrationOwner())
+  const [book, queue, ledger, customerRows, tripRows, settingRows, policyRows, messageRows, readRows, auditRows, tioman, guestMail, claims, tiomanIds, peerPrivacyRows, waitlists] = await Promise.all([
+    readPaymentBooks({ instructor: true }), db.select({id:inquiries.id,name:inquiries.name,email:inquiries.email,whatsapp:inquiries.whatsapp,certification:inquiries.certification,preferredDates:inquiries.preferredDates,groupSize:inquiries.groupSize,interest:inquiries.interest,interestDetail:inquiries.interestDetail,message:inquiries.message,status:inquiries.status,tripId:inquiries.tripId}).from(inquiries)
+      .where(or(isNull(inquiries.interestDetail), ne(inquiries.interestDetail, 'waitlist'))),
+    db.select().from(pointsLedger).orderBy(desc(pointsLedger.createdAt), desc(pointsLedger.id)),
     db.select({ id: customers.id, name: customers.name }).from(customers),
     db.select().from(trips),
-    db.select().from(settings),
-    db.select({ kind: policyVersions.kind, version: policyVersions.version, effectiveAt: policyVersions.effectiveAt, createdBy: policyVersions.createdBy }).from(policyVersions),
-    db.select({ id: tripMessages.id, tripId: tripMessages.tripId }).from(tripMessages).where(isNull(tripMessages.deletedAt)),
-    db.select({ messageId: messageReads.messageId, customerId: messageReads.customerId }).from(messageReads),
-    db.select().from(auditLog).orderBy(desc(auditLog.at),desc(auditLog.id)),readTiomanPortal(manageInvitations),
+    db.select().from(settings).where(isOwner ? undefined : eq(settings.key, 'points_rules')),
+    isOwner ? db.select({ id: policyVersions.id, kind: policyVersions.kind, version: policyVersions.version, effectiveAt: policyVersions.effectiveAt, createdBy: policyVersions.createdBy }).from(policyVersions) : [],
+    db.select({ id: tripMessages.id, tripId: tripMessages.tripId, audience:tripMessages.audience, updatedAt:tripMessages.updatedAt }).from(tripMessages).where(isNull(tripMessages.deletedAt)),
+    db.select().from(messageReads),
+    db.select().from(auditLog).orderBy(desc(auditLog.at),desc(auditLog.id)),readTiomanPortal(isOwner),
     db.select({ id: overseasGuestMail.id, bookingId: overseasGuestMail.bookingId, kind: overseasGuestMail.kind,
-      status: overseasGuestMail.status, recipient: overseasGuestMail.recipient }).from(overseasGuestMail),
+      revision: guestMailRevision, attempt: overseasGuestMail.attempt, status: overseasGuestMail.status, recipient: overseasGuestMail.recipient }).from(overseasGuestMail).where(currentGuestMail),
     db.select({ bookingId: overseasGuestClaims.bookingId, deadline: overseasGuestClaims.deadline }).from(overseasGuestClaims),
+    isOwner ? db.select({ id: tiomanReceipts.id, cashId: tiomanReceipts.transferId }).from(tiomanReceipts) : [],
+    // Peers can check the accepted privacy version on a booking without receiving editor metadata.
+    isOwner ? [] : db.select({ id: policyVersions.id, version: policyVersions.version })
+      .from(policyVersions).where(eq(policyVersions.kind, 'privacy')),
+    getTripWaitlists(),
   ])
   const { bookings: manifest, summaries, payments: receipts } = book
+  const privacyVersions = new Map((isOwner ? policyRows.filter(p => p.kind === 'privacy') : peerPrivacyRows).map(p => [p.id, p.version]))
   const customerNames = Object.fromEntries(customerRows.map(c => [c.id, c.name]))
   const tripTitles = Object.fromEntries(tripRows.map(t => [t.id, { en: t.titleEn, zh: t.titleZh }]))
   const settingValue = (key: string) => settingRows.find(s => s.key === key)?.value as Record<string, unknown> | undefined
@@ -46,8 +62,7 @@ export default async function PortalPage() {
     const amount = welcomePolicy?.[kind]
     return typeof amount === 'number' && Number.isInteger(amount) && amount > 0 ? amount : null
   }
-  const envEmails = (process.env.AUTH_INSTRUCTOR_EMAILS ?? '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean)
-  const storedEmails = (settingValue('instructor_emails')?.emails as string[] | undefined) ?? []
+  const operationalPoints = { earnRmPerPoint: readEarnRmPerPoint(pointsRules), capPct: Number(pointsRules.capPct) }
   const tripSample = Object.fromEntries(tripRows.map(t => [t.id, t.sample]))
   const latestChange = new Map<string,typeof auditRows[number]>()
   const responses = new Set(auditRows.filter(a=>a.action==='postponement_response').map(a=>a.id))
@@ -89,11 +104,57 @@ export default async function PortalPage() {
     const maximumPoints = maximumRedeemablePoints(availablePoints, capMinor, redemptionRate, trip.rmRate)
     return maximumPoints ? { revision: summary.revision, availablePoints, maximumPoints, finalMinor, redemptionRate, rmRate: trip.rmRate } : null
   }
+  // Show the action from booking facts alone. Only the requested preview checks account identity and history.
+  function canLinkMember(b: typeof manifest[number]) {
+    const trip = tripById.get(b.productId)
+    if (!b.guestEmail || b.customerId || b.status !== 'awaiting_deposit' || b.eligibilityStatus !== 'approved' ||
+        !trip?.published || trip.status !== 'open' || !isScheduledDeparture(trip) || b.productType !== 'trip' ||
+        paidIds.has(b.id) || redeemedIds.has(b.id) || (b.holdExpiresAt && b.holdExpiresAt <= now)) return false
+    const departure = bookingDeparture(trip)
+    return !!departure && departure.start > localCalendarDate(now, trip.departureTimezone)
+  }
   const deadlines = new Map(claims.map(c => [c.bookingId, c.deadline]))
   const receiptCounts = new Map<string, number>()
+  // Only project receipt references and the owner's review notes. Never serialize
+  // the audit payload, bank records, fingerprints or signed confirmation tokens.
+  function ownerCorrections() {
+    if (!isOwner) return null
+    const events = new Map(auditRows.map(row => [row.id, row]))
+    const linked = [
+      ...receipts.map(p => ({ id: p.id, key: cashKey('overseas', p.id) })),
+      ...tiomanIds.map(r => ({ id: r.id, key: cashKey('tioman', r.cashId) })),
+    ].flatMap(({ id, key }) => {
+      const pointer = events.get(key)?.meta?.key
+      if (typeof pointer !== 'string') return []
+      const bank = events.get(pointer)?.meta?.evidence as BankEvidence | undefined
+      if (!bank) return []
+      return [{ id, hint: evidenceHint(bank) }]
+    })
+    const history = auditRows.flatMap(row => {
+      if (row.action !== 'payment_corrected') return []
+      const { impact, reason, result } = row.meta as { impact: CorrectionImpact; reason: string; result: SavedCorrection }
+      return [{
+        at: row.at.toISOString(), reason,
+        withdrawn: impact.receipts.map(r => ({
+          number: receiptReference(r.receiptNo), mail: r.mailStatus,
+          name: 'payerName' in r.before ? r.before.payerName :
+            ('customerName' in r.before && typeof r.before.customerName === 'string' && r.before.customerName) || r.before.bookingId,
+        })),
+        currentIds: [...new Set([...result.receiptIds, ...(result.survivorId ? [result.survivorId] : [])])],
+      }]
+    })
+    return { linked: Object.fromEntries(linked.map(r => [r.id, r.hint])), history }
+  }
   const data = {
-    manageInvitations,
-    manifest: manifest.map(b => ({ ...b, guestMail: guestMail.filter(m => m.bookingId === b.id), claimDeadline: deadlines.get(b.id)?.toISOString(), redemption: redemptionFor(b), pendingChange:pendingChange(b.id,b.productId), customerName: (b.guestEmail ? String(b.declarations.name) : customerNames[b.customerId ?? '']) || b.id, tripTitle: tripTitles[b.productId] ?? null, sample: tripSample[b.productId] ?? false, holdExpiresAt: b.holdExpiresAt?.toISOString() ?? null, summary: summaries.get(b.id) ?? null,
+    asOf: now.getTime(),
+    corrections: ownerCorrections(),
+    operationalPoints,
+    manifest: manifest.map(b => ({ ...b,
+      canLinkMember: canLinkMember(b),
+      acceptedAt: b.acceptedAt?.toISOString() ?? null,
+      privacyVersion: typeof b.declarations.privacyVersionId === 'string'
+        ? privacyVersions.get(b.declarations.privacyVersionId) ?? null : null,
+      guestMail: guestMail.filter(m => m.bookingId === b.id).map(m => ({ ...m, status: guestMailStatus(m) })), claimDeadline: deadlines.get(b.id)?.toISOString(), redemption: redemptionFor(b), pendingChange:pendingChange(b.id,b.productId), customerName: (b.guestEmail ? String(b.declarations.name) : customerNames[b.customerId ?? '']) || b.id, tripTitle: tripTitles[b.productId] ?? null, sample: tripSample[b.productId] ?? false, holdExpiresAt: b.holdExpiresAt?.toISOString() ?? null, summary: summaries.get(b.id) ?? null,
       paymentToday: b.departureTimezone ? localCalendarDate(new Date(), b.departureTimezone) : null })),
     tioman,
     queue: queue.filter(i=>i.status==='new' || tiomanInquiryKind(i.interestDetail)).map(({tripId,...i}) => ({ ...i, tripTitle: tripId ? tripTitles[tripId] ?? null : null })),
@@ -103,13 +164,13 @@ export default async function PortalPage() {
       tiomanKind: issued.kindByLot.get(e.id) ?? issued.kindByLot.get(e.sourceLotId ?? '') ?? null,
       ...(e.type === 'manual' && {
         awardedAt: e.createdAt.toISOString(), expiresAt: e.expiresAt?.toISOString(),
-        ...(manageInvitations && { reason: e.note }),
+        ...(isOwner && { reason: e.note }),
       }),
     })),
     receipts: receipts.filter(row => row.verifiedAt && row.receiptNo).map(row => {
       const number = (receiptCounts.get(row.bookingId) ?? 0) + 1
       receiptCounts.set(row.bookingId, number)
-      return { id: row.id, bookingId: row.bookingId, amount: row.amount, currency: row.currency, kind: row.kind, number,
+      return { id: row.id, reference: receiptReference(row.receiptNo!), bookingId: row.bookingId, amount: row.amount, currency: row.currency, kind: row.kind, number,
         paidOn: typeof row.receiptSnapshot?.paidOn === 'string' ? row.receiptSnapshot.paidOn : null,
         refundableMinor: Array.from(book.sourceBalances.get(row.bookingId)?.get(row.id)?.values() ?? []).reduce((sum, amount) => sum + amount, 0),
       }
@@ -117,35 +178,38 @@ export default async function PortalPage() {
     trips: tripRows.map(t => {
       const tripBookings = manifest.filter(b => b.productId === t.id && b.productType === 'trip')
       const statuses = tripBookings.map(b => b.status)
-      // Seen stats mirror message-actions CONFIRMED_STATUSES (deposit_verified + confirmed).
-      const confirmedIds = new Set(tripBookings.filter(b => ['deposit_verified', 'confirmed'].includes(b.status)).map(b => b.customerId))
       const msgs = messageRows.filter(m => m.tripId === t.id)
       const msgIds = new Set(msgs.map(m => m.id))
-      const seen = readRows.filter(r => msgIds.has(r.messageId) && confirmedIds.has(r.customerId)).length
+      const reach = Object.values(messageReach(msgs,tripBookings,readRows.filter(r => msgIds.has(r.messageId))))
       return {
         id: t.id, slug: t.slug, salesMode:t.salesMode, status: t.status, published: t.published, sample: t.sample,
         titleEn: t.titleEn, titleZh: t.titleZh,
         departureTimezone: t.departureTimezone,
         travelStart: t.travelStart?.toISOString() ?? null, travelEnd: t.travelEnd?.toISOString() ?? null,
         capacity: t.capacity, consumed: slotsConsumed(statuses), bookingCount: statuses.length,
+        waitlist: waitlists.filter(entry => entry.tripId === t.id).map(({ invitePath: _path, ...entry }) => entry),
         confirmedCount: tripBookings.filter(b => ['deposit_verified', 'confirmed', 'completed'].includes(b.status)).length,
         completedCount: tripBookings.filter(b => b.status === 'completed').length,
-        messagesPublished: msgs.length, messagesSeen: seen, messagesSeenTotal: msgs.length * confirmedIds.size,
+        messagesPublished: msgs.length, messagesSeen: reach.reduce((n,m)=>n+m.seen,0),
+        messagesSeenTotal: reach.reduce((n,m)=>n+m.total,0),
+        messageGuests: new Set(reach.flatMap(m=>m.guestIds)).size,
       }
     }),
-    settings: {
-      pointsRules: { earnRmPerPoint: readEarnRmPerPoint(pointsRules), redeemPointsPerRm: displayRedemptionPointsPerRm(redemptionRate), welcomeExpiryMonths: Number(pointsRules.welcomeExpiryMonths), expiryMonths: Number(pointsRules.expiryMonths), capPct: Number(pointsRules.capPct) },
-      welcomePoints: { openWater: fixedAward('open_water'), advancedOpenWater: fixedAward('advanced_open_water') },
-      publicWhatsApp: String(settingValue('public_whatsapp')?.number ?? ''),
-      defaultRmRate: Number(settingValue('default_rm_rate')?.value ?? 1),
-      instructorEmails: Array.from(new Set([...envEmails, ...storedEmails])),
-      paymentInstructions: {
-        en: String(settingValue('payment_instructions')?.en ?? ''),
-        zh: String(settingValue('payment_instructions')?.zh ?? ''),
-        sample: settingValue('payment_instructions')?.sample !== false,
+    administration: isOwner ? {
+      settings: {
+        pointsRules: { ...operationalPoints, redeemPointsPerRm: displayRedemptionPointsPerRm(redemptionRate), welcomeExpiryMonths: Number(pointsRules.welcomeExpiryMonths), expiryMonths: Number(pointsRules.expiryMonths) },
+        welcomePoints: { openWater: fixedAward('open_water'), advancedOpenWater: fixedAward('advanced_open_water') },
+        publicWhatsApp: String(settingValue('public_whatsapp')?.number ?? ''),
+        defaultRmRate: Number(settingValue('default_rm_rate')?.value ?? 1),
+        instructorAccess: instructorAccess(settingRows.find(row => row.key === 'instructor_emails')),
+        paymentInstructions: {
+          en: String(settingValue('payment_instructions')?.en ?? ''),
+          zh: String(settingValue('payment_instructions')?.zh ?? ''),
+          sample: settingValue('payment_instructions')?.sample !== false,
+        },
       },
-    },
-    policies: policyRows.map(p => ({ kind: p.kind, version: p.version, effectiveAt: p.effectiveAt.toISOString(), createdBy: p.createdBy })),
+      policies: policyRows.map(p => ({ kind: p.kind, version: p.version, effectiveAt: p.effectiveAt.toISOString(), createdBy: p.createdBy })),
+    } : null,
   }
   const alerts = auditRows.filter(a => (a.meta as Record<string, unknown> | null)?.notifyIris === true)
   const actors = new Map((await db.select().from(users)).map(u=>[u.id,u.name || u.email]))
@@ -169,5 +233,5 @@ export default async function PortalPage() {
       actorName: '', at: missing.at.toISOString(), context: bookingContext[b.id], old: null, new: null })
   }
   alertRows.sort((a,b) => b.at.localeCompare(a.at))
-  return <PortalView data={JSON.parse(JSON.stringify(data))} updates={<DiverUpdates alerts={alertRows} />} />
+  return <PortalView key={isOwner ? 'owner' : 'shared'} data={JSON.parse(JSON.stringify(data))} updates={<DiverUpdates alerts={alertRows} />} />
 }

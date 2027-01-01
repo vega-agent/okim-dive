@@ -8,7 +8,7 @@ for (const locale of ['en', 'zh']) {
     test(`Iris edits earning, redemption and Welcome Points in ${locale} at ${width}px`, async ({ page }, info) => {
       const { openTiomanBrowserDb, openTiomanSession } = await import('../support/tioman-browser.mjs')
       const pool = await openTiomanBrowserDb()
-      const iris = await openTiomanSession(page)
+      const iris = await openTiomanSession(page, 'instructor', true)
       const t = (en: string, zh: string) => (locale === 'en' ? en : zh)
       const rate = page.getByLabel(t('Points to redeem RM1', '抵扣 RM1 所需积分'), { exact: true })
       const earning = page.getByLabel(t('RM spent to earn 1 point', '赚取 1 积分所需消费金额（RM）'), { exact: true })

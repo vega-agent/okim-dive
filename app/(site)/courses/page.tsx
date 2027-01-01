@@ -1,5 +1,6 @@
 // M2 port of legacy-static/courses.html (design preserved verbatim).
-import type { Metadata } from 'next'
+import { publicMetadata } from '@/lib/public-metadata'
+import Image from 'next/image'
 import Link from 'next/link'
 import CourseStartingPrice from '@/components/course-starting-price'
 import SiteFooter from '@/components/site-footer'
@@ -9,10 +10,10 @@ function coursePrice(kind: 'open_water' | 'advanced_open_water', size: 1 | 2 | 3
   return 'RM ' + Number(courseTierDefaults[kind]![size - 1]).toLocaleString('en-MY')
 }
 
-export const metadata: Metadata = {
+export const metadata = publicMetadata('courses', {
   title: 'Dive Courses - Okim Dive',
   description: 'Learn at your own pace, with clear guidance from the first breath onward. PADI Open Water, Advanced Open Water, and Scuba Refresher courses in Tioman.',
-}
+})
 
 const questions = {
   swimming: <details key="swimming" className="faq-item"><summary>Can I learn to dive if I’m not a strong swimmer?</summary><p>Talk to us about your experience first. You should be comfortable in the water and able to swim and float. If you’re nervous, you can start by practising basic floating or swimming in a pool and discuss the best approach with your instructor.</p></details>,
@@ -56,15 +57,15 @@ export default function CoursesPage() {
             <h2 className="section-title" id="core-courses-title">Core Courses</h2>
             <div className="courses-grid core-courses-grid">
               <div id="open-water" tabIndex={-1} className="course-card">
-                <div className="course-header"><div className="course-icon" aria-hidden="true"><img src="/assets/images/course-open-water.png" alt="" /></div><h3>Open Water Diver</h3><span className="course-level">Beginner</span></div>
+                <div className="course-header"><div className="course-icon" aria-hidden="true"><Image src="/assets/images/course-open-water.png" alt="" width={117} height={117} sizes="117px" quality={95} /></div><h3>Open Water Diver</h3><span className="course-level">Beginner</span></div>
                 <div className="course-content"><p>Learn the fundamentals step by step, then find your comfort beneath the surface.</p><ul className="course-details"><li><strong>Duration:</strong> 4 days / 3 nights</li><li><strong>Depth Limit:</strong> 18 meters</li></ul><div className="course-pricing"><CourseStartingPrice price={coursePrice('open_water', 3)} /><details><summary>View package details</summary><div className="package-details"><h4>Package pricing</h4><ul className="package-prices"><li><span>1:4 or 1:3</span><strong>{coursePrice('open_water', 3)}</strong></li><li><span>1:2</span><strong>{coursePrice('open_water', 2)}</strong></li><li><span>1:1</span><strong>{coursePrice('open_water', 1)}</strong></li><li><span>Course retake</span><strong>RM 150 / dive</strong></li></ul><div className="package-columns"><div><h4>Includes</h4><ul><li>Course Material</li><li>Diving Equipment</li><li>Certification</li></ul></div><div><h4>Exclude</h4><ul><li>Accommodation</li><li>Transportation</li><li>Ferry Ticket</li><li>Marine Park Fee</li><li>Travel Insurance</li></ul></div></div></div></details></div><Link href="/contact?interest=course-open-water" className="btn btn-primary">Ask about this course</Link></div>
               </div>
               <div id="advanced" tabIndex={-1} className="course-card">
-                <div className="course-header"><div className="course-icon" aria-hidden="true"><img src="/assets/images/course-advanced-open-water.png" alt="" /></div><h3>Advanced Open Water</h3><span className="course-level">Intermediate</span></div>
+                <div className="course-header"><div className="course-icon" aria-hidden="true"><Image src="/assets/images/course-advanced-open-water.png" alt="" width={117} height={117} sizes="117px" quality={95} /></div><h3>Advanced Open Water</h3><span className="course-level">Intermediate</span></div>
                 <div className="course-content"><p>Build on your foundation and practise new skills through guided adventure dives.</p><ul className="course-details"><li><strong>Duration:</strong> 3 days / 2 nights</li><li><strong>Depth Limit:</strong> 30 meters</li></ul><div className="course-pricing"><CourseStartingPrice price={coursePrice('advanced_open_water', 3)} /><details><summary>View package details</summary><div className="package-details"><h4>Package pricing</h4><ul className="package-prices"><li><span>1:4 or 1:3</span><strong>{coursePrice('advanced_open_water', 3)}</strong></li><li><span>1:2</span><strong>{coursePrice('advanced_open_water', 2)}</strong></li><li><span>1:1</span><strong>{coursePrice('advanced_open_water', 1)}</strong></li><li><span>Nitrox add-on</span><strong>RM 450 (Ori RM 550)</strong></li></ul><div className="package-columns"><div><h4>Includes</h4><ul><li>Course Material</li><li>Diving Equipment</li><li>Certification</li></ul></div><div><h4>Exclude</h4><ul><li>Accommodation</li><li>Transportation</li><li>Ferry Ticket</li><li>Marine Park Fee</li><li>Travel Insurance</li></ul></div></div></div></details></div><Link href="/contact?interest=course-advanced-open-water" className="btn btn-primary">Ask about this course</Link></div>
               </div>
               <div id="refresher" tabIndex={-1} className="course-card">
-                <div className="course-header"><div className="course-icon" aria-hidden="true"><img src="/assets/images/course-scuba-refresher.png" alt="" /></div><h3>Scuba Refresher</h3><span className="course-level">Returning divers</span></div>
+                <div className="course-header"><div className="course-icon" aria-hidden="true"><Image src="/assets/images/course-scuba-refresher.png" alt="" width={117} height={117} sizes="117px" quality={95} /></div><h3>Scuba Refresher</h3><span className="course-level">Returning divers</span></div>
                 <div className="course-content"><p>Returning after time away? Rebuild your comfort and confidence with a calm, guided refresher.</p><ul className="course-details"><li><strong>For:</strong> Certified divers returning to diving</li><li><strong>Focus:</strong> Essential skills and water confidence</li></ul><div className="course-pricing"><strong>Pricing on request</strong><details><summary>View package details</summary><div className="package-details"><div className="package-columns"><div><h4>Includes</h4><ul><li>Course Material</li><li>Certification</li></ul></div><div><h4>Exclude</h4><ul><li>Accommodation</li><li>Transportation</li><li>Ferry Ticket</li><li>Marine Park Fee</li><li>Travel Insurance</li><li>Dive equipment rental costs extra</li></ul></div></div></div></details></div><Link href="/contact?interest=course-scuba-refresher" className="btn btn-primary">Ask About Refresher</Link></div>
               </div>
             </div>

@@ -186,6 +186,7 @@ async function seed<TResult extends PgQueryResultHKT>(db: PgDatabase<TResult>) {
 
 async function main() {
   if (localDemo) {
+    if (rehearsal.profile !== 'demo') throw new Error('Sample trips belong only in the demo database')
     const pool = await rehearsal.openTiomanLocal()
     try {
       await seed(localDrizzle(pool))

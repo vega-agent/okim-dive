@@ -264,7 +264,7 @@ Scope, flows, rules, and schema are defined in `docs/design/MVP-SPEC.md` (approv
 - **Styling:** shared styles in `styles/` and component-level CSS modules
 - **Database:** Neon Postgres (free tier) + Drizzle ORM — single source of truth
 - **Auth:** Auth.js email magic links (no passwords), role-gated instructor portal
-- **Email:** Resend free tier + purchased email-only domain (~SGD 15/yr); site stays on free subdomain
+- **Email:** Dedicated Brevo transactional mail with an authenticated sender domain. Hosting remains separate.
 - **Storage:** no in-app uploads in v1 — payment evidence via WhatsApp, Iris records verification in the portal (MVP-SPEC decision #20); Cloudflare R2 deferred
 - **Hosting:** Vercel with the Next.js server runtime. See [current environments](../STATUS.md#current-release-and-next-steps) for pilot and public release status.
 - **Responsive:** Mobile-first CSS preserved
@@ -427,13 +427,9 @@ Defined by [MVP-SPEC](MVP-SPEC.md). Current implementation and release gaps are 
 - RM base reflects Iris's Malaysia base; snapshots keep history correct when rates/rules change
 
 ### Decision 7: Email provider and domain
-**Date:** 2026-11-18\
-**Decision:** Resend free tier + a purchased email-only domain (~SGD 15/yr). Brevo rejected after verification.\
-**Rationale:**
-- Brevo rewrites free sender addresses to its own sending domains and adds mandatory branding — unsuitable for trustworthy magic links
-- Gmail/Yahoo/Microsoft sender rules (2024/2025) make domain authentication effectively required
-- Resend: clean API, Auth.js provider, 3,000/mo free, no forced branding; domain is a one-time annual cost, not a platform subscription
-- Site hosting stays on the free Vercel subdomain; email APIs remain swappable (portability)
+**Updated 1 January 2027.** Jeff chose [Brevo for Okim Dive](../superpowers/specs/2027-01-01-mail-capacity-design.md) and reserved Resend for other projects. Keep the account, credentials and send limits separate. The 18 November Resend choice is superseded.
+
+The original sender concerns still apply. [Authenticate a domain controlled by Okim](https://help.brevo.com/hc/en-us/articles/16045394674066-Troubleshooting-Domain-authentication) to avoid sender substitution. Review branding, link handling and delivery of a 15-minute sign-in link before release. Provider setup and domain changes require separate approval.
 
 ### Decision 8: Hashmeta AI dropped
 **Date:** 2026-11-18\

@@ -25,7 +25,7 @@ export type TripMessage = {
 export default function TripMessages({ tripId, messages, seen, published, edited }: {
   tripId: string
   messages: TripMessage[]
-  seen: Record<string, { seen: number; total: number }>
+  seen: Record<string, { seen: number; total: number; guestIds:string[] }>
   published: boolean
   edited: boolean
 }) {
@@ -56,7 +56,7 @@ export default function TripMessages({ tripId, messages, seen, published, edited
 
   return <div className="trip-messages">
     {(published || edited) && <p className="portal-success" role="status">
-      {published ? t('Message published — divers see it in My Okim now.', '消息已发布——潜水员现在可在「我的 Okim」中看到。') : t('Message updated — divers see the new version.', '消息已更新——潜水员将看到新版本。')}
+      {published ? t('Message published in My Okim.', '消息已发布至「我的 Okim」。') : t('Message updated in My Okim.', '「我的 Okim」中的消息已更新。')}
     </p>}
 
     <section className="portal-card">
@@ -67,7 +67,7 @@ export default function TripMessages({ tripId, messages, seen, published, edited
           <ol>
             <li>{t('Write both languages (EN | 中文 switch) — or write one and press Translate (Chrome/Edge; on-device draft, always review it). Add a label for sorting, choose the audience, then Publish. Publishing is your approval — nothing sends automatically.', '填写两种语言（EN | 中文 切换）——或只写一种，按「翻译」（Chrome/Edge；本机草稿，务必检查）。加上便于分类的标签，选择接收对象，然后发布。发布即代表你的批准——不会自动发送。')}</li>
             <li>{t('Confirmed divers = deposit verified or confirmed. All active bookings also includes divers still paying their deposit.', '已确认潜水员＝订金已核实或已确认。所有有效预订还包括仍在支付订金的潜水员。')}</li>
-            <li>{t('Divers who book later still see earlier messages matching their status. Seen counts tell you who has read each message.', '之后预订的潜水员仍能看到与其状态匹配的早前消息。已读计数告诉你谁读过每条消息。')}</li>
+            <li>{t('Members who book later can see earlier messages for their booking status. Contact guests directly.', '之后预订的会员可查看符合其预订状态的历史消息。请单独联系访客。')}</li>
           </ol>
         </CardHelp>
       </div>
@@ -123,19 +123,22 @@ export default function TripMessages({ tripId, messages, seen, published, edited
 
     <section className="portal-card">
       <h2>{t('Outbox', '已发布消息')}</h2>
-      <p className="portal-hint">{t('Newest first. Seen counts are against current confirmed divers. Edits and deletes are audit-logged.', '按时间倒序。已读计数以当前已确认潜水员为准。编辑与删除均记录审计。')}</p>
+      <p className="portal-hint">{t('Seen counts show how many members opened the current version in My Okim. Confirm important changes directly with each diver.', '已读人数仅统计在「我的 Okim」打开当前版本的会员。重要变更请逐一与潜水员确认。')}</p>
       {labels.length > 0 && <div className="kind-pills msg-filter" role="group" aria-label={t('Filter by label', '按标签筛选')}>
         <button type="button" className={`kind-pill content-lang-pill${filter === null ? ' active' : ''}`} aria-pressed={filter === null} onClick={() => setFilter(null)}><span>{t('All', '全部')}</span></button>
         {labels.map(l => <button key={l} type="button" className={`kind-pill content-lang-pill${filter === l ? ' active' : ''}`} aria-pressed={filter === l} onClick={() => setFilter(l)}><span>{l}</span></button>)}
       </div>}
       {visible.length === 0 ? <div className="portal-empty"><h3>{t('No messages yet', '暂无消息')}</h3><p>{t('Publish the first briefing as the trip approaches.', '临近行程时发布第一条简报。')}</p></div> : <ul className="portal-list msg-outbox">
         {visible.map(m => {
-          const s = seen[m.id] ?? { seen: 0, total: 0 }
+          const s = seen[m.id] ?? { seen: 0, total: 0, guestIds:[] }
           return <li key={m.id} className="portal-row msg-row">
             <div className="portal-row-main">
               <strong>{pick(locale, m.subjectEn, m.subjectZh)}</strong>
               <span className="status-badge tone-neutral">{m.label}</span>
               <span className="portal-row-sub">{audienceLabel(m.audience)} · {date(m.publishedAt)} · {t(`Seen by ${s.seen} of ${s.total}`, `${s.total} 人中 ${s.seen} 人已读`)}{m.updatedAt !== m.publishedAt ? ` · ${t('edited', '已编辑')}` : ''}</span>
+              {s.guestIds.length > 0 && <p className="portal-warning" style={{overflowWrap:'anywhere'}}>
+                {t('Contact guests separately', '请单独联系访客')} · {s.guestIds.join(' · ')}
+              </p>}
             </div>
             <div className="portal-trip-actions">
               <button type="button" className="btn btn-secondary" onClick={() => { setEditing(m); setNotice(null); window.scrollTo({ top: 0 }) }}>{t('Edit', '编辑')}</button>

@@ -2,7 +2,19 @@
 import { useLocale } from '@/lib/use-locale'
 import type { readReceipt } from '@/lib/payment-documents'
 
-export default function ReceiptView({ receipt }: { receipt: NonNullable<Awaited<ReturnType<typeof readReceipt>>> }) {
+export function WithdrawnReceipt() {
+  const locale = useLocale()
+  return <main className="ocean-journey invoice-page">
+    <section className="trips-section"><div className="container">
+      <article className="invoice-doc invoice-head" data-locale-managed>
+        <h1>{locale === 'zh' ? '这张收据已撤回。' : 'This receipt has been withdrawn.'}</h1>
+      </article>
+    </div></section>
+  </main>
+}
+
+type Receipt = Exclude<Awaited<ReturnType<typeof readReceipt>>, null | { withdrawn: true }>
+export default function ReceiptView({ receipt }: { receipt: Receipt }) {
   const locale = useLocale()
   const t = (en: string, zh: string) => locale === 'zh' ? zh : en
   const money = (n: number) => receipt.currency + ' ' + (n / 100).toFixed(2)

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { and, eq, sql } from 'drizzle-orm'
-import { Resend } from 'resend'
+import { brevoSender, sendBrevoMail } from './brevo-mail'
 import { transactionDb } from '@/db'
 import { tiomanEntitlements as ent, tiomanParticipants as divers } from '@/db/schema'
 import { lockInstructorCalendar, type CalendarTransaction } from './instructor-availability'
@@ -13,6 +13,7 @@ export type TiomanClaimInvitation = {
   locale: 'en' | 'zh'
   status:
     'pending' | 'check_email' | 'rate_limited' | 'sending' | 'uncertain' | 'failed' | 'accepted' | 'suppressed'
+  provider?: 'brevo'
   payload?: Payload
   firstAttemptAt?: number
   attemptedAt?: number
@@ -42,10 +43,17 @@ function invitationPayload(locale: 'en' | 'zh', email: string, deadline: Date): 
     : `To claim your points for your Tioman activity, sign in to My Okim with this email address and verify it by ${date} (Malaysia time).`
   return {
     to: email,
-    from: process.env.EMAIL_FROM || 'Okim Dive <onboarding@resend.dev>',
+    from: brevoSender()?.email ?? '',
     subject,
     text: message + '\n\n' + link.href,
   }
+}
+
+// The previous sender could replace 'sending' with a preflight failure
+// while retaining the old attempt and payload. Never treat that as a safe retry.
+export function claimDelivery(status: TiomanClaimInvitation['status'], legacyAttempt: boolean) {
+  if (legacyAttempt && !['accepted', 'suppressed', 'sending'].includes(status)) return 'uncertain'
+  return status === 'failed' ? 'not_sent' : status
 }
 
 type SendResult = 'done' | 'unavailable' | 'wait'
@@ -83,9 +91,13 @@ async function reserveClaimMail(tx: CalendarTransaction, participantId: string, 
     return 'unavailable' as const
   const scope = eq(ent.participantId, participantId)
   const save = (state: TiomanClaimInvitation) => tx.update(ent).set({ claimInvitation: state }).where(scope)
-  const { status, attemptedAt = 0, firstAttemptAt = 0 } = invitation
+  const { status, attemptedAt = 0 } = invitation
   if (expectedKey === undefined && !['pending', 'sending'].includes(status)) return 'unavailable' as const
   if (status === 'sending' && now - attemptedAt < 60_000) return 'wait' as const
+  const legacyAttempt = invitation.provider !== 'brevo' &&
+    (invitation.firstAttemptAt != null || invitation.attemptedAt != null || !!invitation.payload)
+  if (!['pending','accepted','suppressed','not_sent','rate_limited','check_email'].includes(claimDelivery(status, legacyAttempt)))
+    return 'unavailable' as const
   const email = row.email
   if (
     !email ||
@@ -94,34 +106,28 @@ async function reserveClaimMail(tx: CalendarTransaction, participantId: string, 
     row.shared ||
     row.verified
   ) {
-    await save({ ...invitation, status: 'check_email' })
+    await save({ ...invitation, key: randomUUID(), provider: 'brevo', status: 'check_email' })
     return 'unavailable' as const
   }
 
-  // An automatic replay must never restart a provider attempt after its deduplication window.
-  const interrupted = status === 'sending' || status === 'uncertain'
-  const reuse = interrupted && now - firstAttemptAt < 24 * 3600_000 && invitation.payload?.to === email
-  if (interrupted && !reuse && expectedKey === undefined) {
-    await save({ ...invitation, status: 'uncertain' })
-    return 'unavailable' as const
-  }
-  const payload = reuse ? invitation.payload! : invitationPayload(invitation.locale, email, row.deadline)
-  if (!payload || (!localEmailsDisabled() && !process.env.RESEND_API_KEY)) {
-    if (!interrupted) await save({ ...invitation, status: 'failed' })
+  const payload = invitationPayload(invitation.locale, email, row.deadline)
+  if (!payload || (!localEmailsDisabled() && !payload.from)) {
+    await save({ ...invitation, key: randomUUID(), provider: 'brevo', status: 'failed' })
     return 'unavailable' as const
   }
   const budget = await reserveInvitationSend(tx, email, 'invite', participantId)
   if (budget !== 'reserved') {
-    // Keep the last delivery result and key if this was a resend or interrupted attempt.
+    // Keep the last delivery result and key if this was a resend.
     if (['pending', 'check_email', 'failed'].includes(status))
-      await save({ ...invitation, status: 'rate_limited' })
+      await save({ ...invitation, key: randomUUID(), provider: 'brevo', status: 'rate_limited' })
     return 'wait' as const
   }
   const sending: TiomanClaimInvitation = {
     locale: invitation.locale,
-    key: reuse ? invitation.key : randomUUID(),
+    provider: 'brevo',
+    key: randomUUID(),
     status: 'sending',
-    firstAttemptAt: reuse ? firstAttemptAt : now,
+    firstAttemptAt: now,
     attemptedAt: now,
     payload,
   }
@@ -137,17 +143,8 @@ export async function deliverTiomanClaimInvitation(
   const reservation = await transactionDb.transaction((tx) => reserveClaimMail(tx, participantId, expectedKey))
   if (typeof reservation === 'string') return reservation
   const { sending, payload } = reservation
-  let status: TiomanClaimInvitation['status'] = 'suppressed'
-  if (!localEmailsDisabled()) {
-    try {
-      const result = await new Resend(process.env.RESEND_API_KEY).emails.send(payload, {
-        idempotencyKey: 'tioman-claim/' + sending.key,
-      })
-      status = result.data?.id ? 'accepted' : 'uncertain'
-    } catch {
-      status = 'uncertain'
-    }
-  }
+  const result = await sendBrevoMail(payload, sending.key)
+  const status = result === 'throttled' ? 'rate_limited' : result
   await transactionDb.transaction((tx) =>
     tx
       .update(ent)

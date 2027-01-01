@@ -12,7 +12,11 @@ import { auditLog, bookings, settings, trips, tripDeposits } from '@/db/schema'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { randomUUID } from 'crypto'
 import { revalidatePath } from 'next/cache'
+import { refreshLockedWaitlist } from './trip-waitlist'
+import { revalidateTrip } from './revalidate-trip'
 import { redirect } from 'next/navigation'
+import { instructorAccess, instructorEdit } from './instructor-access'
+import { requireRegistrationOwner } from './registration-owner'
 import { requireInstructor } from '@/lib/portal-actions'
 import { activeBookingStatuses, cancelLockedBooking, lockActiveTripBookings } from './booking-lifecycle'
 import { readRedemptionRate, savedEarnRmPerPoint, savedRedemptionRate } from './points-accounting'
@@ -20,10 +24,9 @@ import { isScheduledDeparture, isTiomanSite } from './trip-sales'
 import { checkDepartureDates, lockInstructorCalendar } from './instructor-availability'
 import { readLockedPaymentFacts } from './payment-queries'
 import { bookingRevisionList, parseMoneyMinor, localCalendarDate } from './payment-schedule'
-import { buildTripStages, DERIVED_FIELDS, deriveDisplay, publishBlockers, slugify, slotsConsumed, type Locale, type TripDeposit, type TripFacts } from '@/lib/trip-display'
+import { isTripReadOnly, DERIVED_FIELDS, deriveDisplay, publishBlockers, slugify, slotsConsumed, tripDateOrderBlocker, type Locale, type TripDeposit, type TripFacts } from '@/lib/trip-display'
 import { COUNTRIES, COUNTRY_KEYS, tripLocationFacts, type CountryKey } from '@/lib/locations'
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const CURRENCIES = ['MYR', 'SGD', 'USD'] as const
 
 type TripTransaction = Parameters<Parameters<NonNullable<typeof transactionDb>['transaction']>[0]>[0]
@@ -60,12 +63,6 @@ const num = (form: FormData, key: string, fallback = 0): number => {
 }
 
 const text = (form: FormData, key: string, max = 2000): string => String(form.get(key) ?? '').trim().slice(0, max)
-
-function revalidateTrip(slug?: string) {
-  revalidatePath('/portal')
-  revalidatePath('/trips')
-  if (slug) revalidatePath(`/trips/${slug}`)
-}
 
 async function defaultRmRate(tx: TripTransaction): Promise<string> {
   const [row] = await tx.select().from(settings).where(eq(settings.key, 'default_rm_rate'))
@@ -134,6 +131,29 @@ export async function deleteDraft(form: FormData) {
 
 /* ---------- Settings (facts) ---------- */
 
+type Trip = typeof trips.$inferSelect
+
+// Only call with the trip locked. The ISO revision shown to editors has millisecond precision.
+function editIssue(trip: Trip, form: FormData) {
+  if (form.get('expectedUpdatedAt') !== trip.updatedAt.toISOString()) return { status: 'stale' } as const
+  if (isTripReadOnly(trip)) return { status: 'finished' } as const
+}
+
+function nextRevision(trip: Trip) {
+  return new Date(Math.max(Date.now(), trip.updatedAt.getTime() + 1))
+}
+
+function publicationIssue(trip: Trip, deposits: TripDeposit[]) {
+  if (!trip.published || trip.status === 'draft' || trip.salesMode !== 'scheduled') return
+  const blockers = publishBlockers(trip, deposits)
+  if (blockers.length) return { status: 'blocked', reason: 'publication', blockers } as const
+}
+
+function readTripDeposits(tx: TripTransaction, tripId: string) {
+  return tx.select({ amount: tripDeposits.amount, dueDate: tripDeposits.dueDate }).from(tripDeposits)
+    .where(eq(tripDeposits.tripId, tripId)).orderBy(tripDeposits.sort)
+}
+
 function scheduledDisplayColumns(facts: TripFacts, deposits: TripDeposit[]) {
   const en = deriveDisplay(facts,'en',deposits)
   const zh = deriveDisplay(facts,'zh',deposits)
@@ -148,9 +168,8 @@ export async function updateTripSettings(form: FormData) {
     await lockInstructorCalendar(tx)
     const [trip] = await tx.select().from(trips).where(eq(trips.id, tripId)).for('update')
     if (!trip) throw new Error('Unknown trip / 行程不存在')
-    const expected = form.get('expectedUpdatedAt')
-    if (expected && expected !== trip.updatedAt.toISOString()) return {status:'stale'} as const
-    if (trip.status === 'cancelled') throw new Error('Cancelled trips are read-only — duplicate to relaunch / 已取消行程只读，请复制后重新发布')
+    const issue = editIssue(trip, form)
+    if (issue) return issue
 
     const tripBookings = await tx.select({id:bookings.id,status:bookings.status}).from(bookings)
       .where(and(eq(bookings.productId,tripId),eq(bookings.productType,'trip'))).orderBy(bookings.id)
@@ -187,7 +206,6 @@ export async function updateTripSettings(form: FormData) {
     const minParticipants = Math.round(num(form, 'minParticipants', trip.minParticipants))
     const rmRate = Number(trip.rmRate) // frozen at creation; global rate edits affect new trips only
     if (rmRate <= 0) throw new Error('Invalid pricing / 价格设置无效')
-    if (depositTotal > priceMinor) throw new Error('Total deposits cannot exceed the price / 订金总额不能超过价格')
     if (capacity < 1) throw new Error('Capacity must be at least 1 / 名额至少为 1')
     if (capacity < consumed) throw new Error(`Capacity cannot drop below ${consumed} held/confirmed slots / 名额不能低于已占用名额 ${consumed}`)
     if (minParticipants < 1 || minParticipants > capacity) throw new Error('Minimum participants must be between 1 and capacity / 最低成团人数须介于 1 与名额之间')
@@ -206,7 +224,7 @@ export async function updateTripSettings(form: FormData) {
     let travelEnd = travelDate('travelEnd')
     if (travelStart && travelEnd && travelEnd < travelStart) {
       if (localCalendarDate(travelStart,departureTimezone) !== localCalendarDate(travelEnd,departureTimezone)) {
-        throw new Error('End date must be after start date / 结束日期必须晚于出发日期')
+        return { status: 'blocked', reason: 'date_order', blockers: [tripDateOrderBlocker] } as const
       }
       // The two endpoints now share a day. Keep the retained endpoint's instant.
       if (travelStart === trip.travelStart) travelEnd = travelStart
@@ -218,14 +236,14 @@ export async function updateTripSettings(form: FormData) {
       const issue = await checkDepartureDates(tx,{...trip,travelStart,travelEnd,departureTimezone})
       if (issue) return issue
     }
-    const affected = tripBookings.filter(b=>activeBookingStatuses.some(s=>s===b.status)).map(b=>b.id)
-    if (dateChanged && affected.length) {
-      if(!travelStart || !travelEnd) throw Error('Enter both new dates for bookings affected by a change')
-      await tx.insert(auditLog).values({id:randomUUID(),actorUserId:actor,entity:'trip',entityId:tripId,action:'trip_dates_changed',at:sql`clock_timestamp()`,
-        meta:{oldStart:trip.travelStart?.toISOString()??null,oldEnd:trip.travelEnd?.toISOString()??null,newStart:travelStart.toISOString(),newEnd:travelEnd.toISOString(),oldZone:trip.departureTimezone,newZone:departureTimezone,bookingIds:affected}})
+    // Let the publish gate flag an explicitly cleared title on a live departure.
+    // Other listings keep their existing names when the form leaves them blank.
+    const title = (key: 'titleEn' | 'titleZh') => {
+      const value = text(form, key, 200)
+      return trip.salesMode === 'scheduled' && trip.published && form.has(key) ? value : value || trip[key]
     }
-    const titleEn = text(form, 'titleEn', 200) || trip.titleEn
-    const titleZh = text(form, 'titleZh', 200) || trip.titleZh
+    const titleEn = title('titleEn')
+    const titleZh = title('titleZh')
     // Slug is never hand-typed (owner: typos/drift cause confusion). It is
     // auto-generated from the trip name and locks once launched or booked.
     const slugEditable = trip.status === 'draft' && !trip.published && statuses.length === 0
@@ -236,7 +254,6 @@ export async function updateTripSettings(form: FormData) {
     }
 
     const facts: TripFacts = { currency, priceAmount, balanceDueDate, departureTimezone, capacity, travelStart, travelEnd }
-    if (isScheduledDeparture(trip) && trip.published && trip.status === 'open') buildTripStages(facts, deposits)
     const departure = travelStart ? localCalendarDate(travelStart, departureTimezone) : null
     const daysBefore = (date: string | null) => date && departure ? Math.round((Date.parse(departure) - Date.parse(date)) / 86400000) : 0
     const display = isScheduledDeparture(trip) ? scheduledDisplayColumns(facts,deposits) : {}
@@ -245,7 +262,7 @@ export async function updateTripSettings(form: FormData) {
     const reqMinDives = reqMinDivesRaw === '' ? null : Math.round(num(form, 'reqMinDives'))
     if (reqMinDives !== null && reqMinDives < 0) throw new Error('Invalid minimum dives / 最低潜水次数无效')
 
-    await tx.update(trips).set({
+    const changes: Partial<Trip> = {
       slug,
       currency: currency as typeof trip.currency,
       priceAmount: priceAmount.toFixed(2),
@@ -270,9 +287,23 @@ export async function updateTripSettings(form: FormData) {
       reqInsurance: form.get('reqInsurance') === 'on',
       reqMedical: form.get('reqMedical') === 'on',
       sample: trip.sample,
-      ...(display as Partial<typeof trips.$inferInsert>),
-      updatedAt: new Date(),
-    }).where(eq(trips.id, tripId))
+      ...display,
+      updatedAt: nextRevision(trip),
+    }
+    const blocked = publicationIssue({ ...trip, ...changes }, deposits)
+    if (blocked) return blocked
+    if (depositTotal > priceMinor) throw new Error('Total deposits cannot exceed the price / 订金总额不能超过价格')
+
+    const affected = tripBookings.filter(b=>activeBookingStatuses.some(s=>s===b.status)).map(b=>b.id)
+    if (dateChanged && affected.length) {
+      if(!travelStart || !travelEnd) throw Error('Enter both new dates for bookings affected by a change')
+      await tx.insert(auditLog).values({id:randomUUID(),actorUserId:actor,entity:'trip',entityId:tripId,action:'trip_dates_changed',at:sql`clock_timestamp()`,
+        meta:{oldStart:trip.travelStart?.toISOString()??null,oldEnd:trip.travelEnd?.toISOString()??null,newStart:travelStart.toISOString(),newEnd:travelEnd.toISOString(),oldZone:trip.departureTimezone,newZone:departureTimezone,bookingIds:affected}})
+    }
+    if (capacity !== trip.capacity || dateChanged || departureTimezone !== trip.departureTimezone) {
+      await refreshLockedWaitlist(tx, tripId, actor, { trip: { ...trip, ...changes }, deposits })
+    }
+    await tx.update(trips).set(changes).where(eq(trips.id, tripId))
     await tx.delete(tripDeposits).where(eq(tripDeposits.tripId, tripId))
     if (deposits.length) await tx.insert(tripDeposits).values(deposits.map((d, i) => ({ id: `${tripId}-D${i + 1}`, tripId, sort: i, amount: d.amount, dueDate: d.dueDate, dueDays: daysBefore(d.dueDate) })))
     await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'trip_updated', entity: 'trip', entityId: tripId, meta: { consumed, capacity, slug } })
@@ -291,10 +322,11 @@ export async function updateTripContent(form: FormData) {
   const tripId = String(form.get('tripId') ?? '')
   const locale: Locale = form.get('locale') === 'zh' ? 'zh' : 'en'
   const suffix = locale === 'zh' ? 'Zh' : 'En'
-  await transactionDb.transaction(async tx => {
+  const issue = await transactionDb.transaction(async tx => {
     const [trip] = await tx.select().from(trips).where(eq(trips.id, tripId)).for('update')
     if (!trip) throw new Error('Unknown trip / 行程不存在')
-    if (trip.status === 'cancelled') throw new Error('Cancelled trips are read-only / 已取消行程只读')
+    const issue = editIssue(trip, form)
+    if (issue) return issue
 
     const list = (key: string): string[] => form.getAll(key).map(v => String(v).trim()).filter(Boolean).slice(0, 50)
     const difficultyValue = String(form.get('difficulty') ?? '')
@@ -304,11 +336,8 @@ export async function updateTripContent(form: FormData) {
       advanced: { en: 'Advanced', zh: '高级' },
       all: { en: 'All levels', zh: '所有级别' },
     }
-    const displayCols = isScheduledDeparture(trip) ? scheduledDisplayColumns(trip,
-      await tx.select({amount:tripDeposits.amount,dueDate:tripDeposits.dueDate}).from(tripDeposits)
-        .where(eq(tripDeposits.tripId,tripId)).orderBy(tripDeposits.sort)) : {}
-
-    await tx.update(trips).set({
+    const deposits = trip.salesMode === 'scheduled' ? await readTripDeposits(tx, tripId) : []
+    const changes: Partial<Trip> = {
       [`summary${suffix}`]: text(form, 'summary', 4000) || null,
       [`highlights${suffix}`]: list('highlights'),
       [`itinerary${suffix}`]: list('itinerary'),
@@ -318,11 +347,15 @@ export async function updateTripContent(form: FormData) {
       [`requirementsText${suffix}`]: text(form, 'requirementsText', 2000) || null,
       [`inquiryLabel${suffix}`]: text(form, 'inquiryLabel', 100) || null,
       [`difficulty${suffix}`]: difficultyLabels[difficultyValue]?.[locale] ?? null,
-      ...displayCols,
-      updatedAt: new Date(),
-    } as Partial<typeof trips.$inferInsert>).where(eq(trips.id, tripId))
+      updatedAt: nextRevision(trip),
+    }
+    const blocked = publicationIssue({ ...trip, ...changes }, deposits)
+    if (blocked) return blocked
+    const display = isScheduledDeparture(trip) ? scheduledDisplayColumns(trip, deposits) : {}
+    await tx.update(trips).set({ ...changes, ...display }).where(eq(trips.id, tripId))
     await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'trip_content_updated', entity: 'trip', entityId: tripId, meta: { locale } })
   })
+  if (issue) return issue
   const [updated] = await db!.select({ slug: trips.slug }).from(trips).where(eq(trips.id, tripId))
   revalidateTrip(updated?.slug)
   revalidatePath(`/portal/trips/${tripId}/content`)
@@ -340,29 +373,32 @@ export async function setLaunchState(form: FormData) {
     await lockInstructorCalendar(tx)
     const [trip] = await tx.select().from(trips).where(eq(trips.id, tripId)).for('update')
     if (!trip) throw new Error('Unknown trip / 行程不存在')
-    const expected = form.get('expectedUpdatedAt')
-    if (expected && expected !== trip.updatedAt.toISOString()) return {status:'stale'} as const
+    const edit = editIssue(trip, form)
+    if (edit) return edit
     if (trip.salesMode !== 'scheduled' || (state === 'open' && !isScheduledDeparture(trip))) return {status:'tioman_enquiry'} as const
-    if (trip.status === 'cancelled') throw new Error('Cancelled trips cannot relaunch — duplicate instead / 已取消行程不能重新发布，请复制')
-    if (trip.status === 'completed') return {status:'finished'} as const
-    const statuses = (await tx.select({ status: bookings.status }).from(bookings)
-      .where(and(eq(bookings.productId, tripId), eq(bookings.productType, 'trip')))).map(r => r.status)
+    const updatedAt = nextRevision(trip)
 
+    let launch: Pick<Trip, 'published' | 'status'>
     if (state === 'draft') {
-      if (statuses.length) throw new Error('Trips with bookings cannot return to draft — close instead / 有预订的行程不能回到草稿，请改为关闭')
-      await tx.update(trips).set({ published: false, status: 'draft', updatedAt: new Date() }).where(eq(trips.id, tripId))
+      const [existing] = await tx.select({ id: bookings.id }).from(bookings)
+        .where(and(eq(bookings.productId, tripId), eq(bookings.productType, 'trip'))).limit(1)
+      if (existing) throw new Error('Trips with bookings cannot return to draft — unpublish instead / 有预订的行程不能回到草稿，请改为取消发布')
+      launch = { published: false, status: 'draft' }
     } else if (state === 'closed') {
       // Unpublish: hidden from public, no new bookings; existing payments stay verifiable.
-      await tx.update(trips).set({ published: false, updatedAt: new Date() }).where(eq(trips.id, tripId))
+      launch = { published: false, status: trip.status }
     } else {
-      const blockers = publishBlockers(trip, await tx.select({ amount: tripDeposits.amount, dueDate: tripDeposits.dueDate }).from(tripDeposits).where(eq(tripDeposits.tripId, tripId)).orderBy(tripDeposits.sort))
-      if (blockers.length) {
-        throw new Error(`Publish blocked / 无法发布：${blockers.map(b => b.en).join('; ')} | ${blockers.map(b => b.zh).join('；')}`)
-      }
-      const issue = await checkDepartureDates(tx,{...trip,status:'open'})
+      // Restoring visibility must not turn a waitlist or departed trip into an open departure.
+      const status = trip.status === 'full' || trip.status === 'departed' ? trip.status : 'open'
+      const published = { ...trip, published: true, status } as const
+      const blocked = publicationIssue(published, await readTripDeposits(tx, tripId))
+      if (blocked) return blocked
+      const issue = await checkDepartureDates(tx, published)
       if (issue) return issue
-      await tx.update(trips).set({ published: true, status: 'open', updatedAt: new Date() }).where(eq(trips.id, tripId))
+      launch = { published: true, status }
     }
+    await refreshLockedWaitlist(tx, tripId, actor, { trip: { ...trip, ...launch } })
+    await tx.update(trips).set({ ...launch, updatedAt }).where(eq(trips.id, tripId))
     await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'trip_launch_state', entity: 'trip', entityId: tripId, meta: { state } })
   })
   if (issue) return issue
@@ -385,15 +421,17 @@ export async function cancelTrip(form: FormData) {
     if(!trip)throw Error('Unknown trip')
     if(trip.salesMode==='on_demand') throw Error('An on demand listing cannot be cancelled as a departure')
     if(trip.status==='cancelled')return {status:'saved',slug:trip.slug} as const
+    if(trip.status==='completed')return {status:'stale',slug:trip.slug} as const
     const active=await lockActiveTripBookings(tx,tripId)
     const revisions = bookingRevisionList(active.map(b => ({ id: b.id, revision: b.paymentRevision })))
     if (form.get('expectedBookings') !== revisions) return {status:'stale',slug:trip.slug} as const
     const facts=await readLockedPaymentFacts(tx,active)
     for(const booking of active) {
-      const result=await cancelLockedBooking(tx,booking,facts,'operator_cancelled',reason,actor)
+      const result=await cancelLockedBooking(tx,booking,facts,'operator_cancelled',reason,actor,true)
       if(result.status!=='saved')throw Error('Unable to cancel active booking')
     }
-    await tx.update(trips).set({status:'cancelled',updatedAt:new Date()}).where(eq(trips.id,tripId))
+    await tx.update(trips).set({status:'cancelled',published:false,updatedAt:new Date()}).where(eq(trips.id,tripId))
+    await refreshLockedWaitlist(tx, tripId, actor)
     await tx.insert(auditLog).values({id:randomUUID(),actorUserId:actor,action:'trip_cancelled',entity:'trip',entityId:tripId,meta:{reason,bookingIds:active.map(b=>b.id)}})
     return {status:'saved',slug:trip.slug} as const
   })
@@ -414,12 +452,41 @@ function welcomePoints(form: FormData, course: 'open_water' | 'advanced_open_wat
   return Number(raw)
 }
 
+async function saveSetting(tx: TripTransaction, actor: string, key: string, value: Record<string, unknown>, updatedAt = new Date()) {
+  await tx.insert(settings).values({ key, value, updatedAt })
+    .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt } })
+  // Never log access lists, transfer instructions or contact details.
+  await tx.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'settings_updated',
+    entity: 'settings', entityId: key, meta: { key } })
+}
+
+export async function updateInstructorAccess(form: FormData) {
+  const owner = await requireRegistrationOwner()
+  if (!transactionDb) throw new Error('Database unavailable')
+  const edit = instructorEdit(form)
+  if (!edit) return { status: 'invalid' } as const
+  const key = 'instructor_emails'
+  const result = await transactionDb.transaction(async tx => {
+    // A row lock alone cannot serialize two first saves of an empty list.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('okim-instructor-emails'))`)
+    const [row] = await tx.select().from(settings).where(eq(settings.key, key)).for('update')
+    const current = instructorAccess(row)
+    if (current.revision !== edit.revision) return { status: 'stale' } as const
+    const email = owner.email.trim().toLowerCase()
+    if (!current.deployment.includes(email) && !edit.emails.includes(email)) return { status: 'selfLockout' } as const
+    const updatedAt = new Date(Math.max(Date.now(), (row?.updatedAt.getTime() ?? 0) + 1))
+    await saveSetting(tx, owner.id, key, { emails: edit.emails }, updatedAt)
+    return { status: 'saved' } as const
+  })
+  if (result.status === 'saved') revalidatePath('/portal')
+  return result
+}
+
 export async function updateSettings(form: FormData) {
-  const actor = await requireInstructor()
-  if (!db) throw new Error('Database unavailable')
+  const { id: actor } = await requireRegistrationOwner()
+  if (!transactionDb) throw new Error('Database unavailable')
   const key = String(form.get('key') ?? '')
   if (key === 'tioman_welcome_points') {
-    if (!transactionDb) throw new Error('Database unavailable')
     const amounts = {
       open_water: welcomePoints(form, 'open_water'),
       advanced_open_water: welcomePoints(form, 'advanced_open_water'),
@@ -438,7 +505,6 @@ export async function updateSettings(form: FormData) {
     return
   }
   if (key === 'points_rules') {
-    if (!transactionDb) throw new Error('Database unavailable')
     await transactionDb.transaction(async tx => {
       // Serialize first-time creation as well as edits to an existing rules row.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('okim-points-rules'))`)
@@ -480,10 +546,6 @@ export async function updateSettings(form: FormData) {
     const rate = num(form, 'rmRate', 1)
     if (rate <= 0) throw new Error('Invalid RM rate / 汇率无效')
     value = { value: rate }
-  } else if (key === 'instructor_emails') {
-    const emails = Array.from(new Set(String(form.get('emails') ?? '').split(/[\n,]/).map(e => e.trim().toLowerCase()).filter(Boolean)))
-    if (!emails.length || emails.some(e => !EMAIL_RE.test(e))) throw new Error('Enter at least one valid email / 请至少填写一个有效邮箱')
-    value = { emails }
   } else if (key === publicWhatsAppKey) {
     const number = String(form.get('number') ?? '').trim()
     if (number && !internationalPhone.test(number)) throw new Error('Invalid international phone number')
@@ -497,9 +559,6 @@ export async function updateSettings(form: FormData) {
   } else {
     throw new Error('Unknown settings key / 未知设置项')
   }
-  await db.insert(settings).values({ key, value, updatedAt: new Date() })
-    .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } })
-  // Meta keeps the key only — payment instructions may hold bank details (minimization).
-  await db.insert(auditLog).values({ id: randomUUID(), actorUserId: actor, action: 'settings_updated', entity: 'settings', entityId: key, meta: { key } })
+  await transactionDb.transaction(tx => saveSetting(tx, actor, key, value))
   revalidatePath('/portal')
 }

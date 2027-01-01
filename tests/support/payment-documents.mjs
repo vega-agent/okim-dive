@@ -32,7 +32,7 @@ test('documents enforce owner and completion scope, pin bank-date receipts and l
     const { recordBookingPayment, cancelBooking, recordBookingRefund } = require('../../src/lib/payment-actions.ts')
     const { readPaymentBooks } = require('../../src/lib/payment-queries.ts')
     const { GET } = require('../../app/api/cron/sweep/route.ts')
-    const form = data => { const f = new FormData(); for(const [k,v] of Object.entries({bookingId:run,operationKey:randomUUID(),...data})) f.set(k,String(v)); return f }
+    const form = data => { const f = new FormData(); for(const [k,v] of Object.entries({bookingId:run,operationKey:randomUUID(),receivingAccount:'Main',bankId:randomUUID(),...data})) f.set(k,String(v)); return f }
     await conn.query('begin')
     await conn.query('insert into users (id,email) values($1,$2)',[run,run+'@example.com'])
     await conn.query('insert into customers(id,user_id,name,email) values($1,$1,$1,$2)',[run,run+'@example.com'])
@@ -88,7 +88,8 @@ test('documents enforce owner and completion scope, pin bank-date receipts and l
     replace('../../src/lib/local-email-gate.ts',{localEmailsDisabled:()=>false})
     const { createBooking } = require('../../src/lib/booking-actions.ts')
     const { equipmentFromProfile } = require('../../src/lib/diver-equipment.ts')
-    const intent = form({name:'Sample',cert_level:'Open Water',logged_dives:5,emergency_name:'Sample',emergency_phone:'000',
+    const intent = form({expectedCustomerId:user.customerId,name:'Sample',cert_level:'Open Water',logged_dives:5,emergency_name:'Sample',emergency_phone:'12345678',
+      locale:'en',accept_privacy:'on',privacy_version_id:'privacy',terms_version_id:'terms',refund_version_id:'refund',
       dob:'2000-01-01',insurance:'on',medical:'on',accept_policy:'on',accept_deposits:'on',equipment:JSON.stringify(equipmentFromProfile(null))})
     await Promise.all([createBooking(run,intent),createBooking(run,intent)])
     expect(await createBooking(run,intent)).toMatchObject({status:'created',acknowledgment:'failed'})

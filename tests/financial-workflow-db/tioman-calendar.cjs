@@ -20,6 +20,7 @@ function inject(name, exports) {
 }
 before(async () => {
   pool = await openTiomanLocal()
+  console.log('Calendar fixture prefix', prefix)
   db = drizzle(pool, {schema})
   inject('@/db', {db, transactionDb: { transaction: cb => (scoped.getStore() || db).transaction(cb) }})
   inject('@/auth', {auth: async () => ({user:{id:actor, role:'instructor'}})})
@@ -42,7 +43,9 @@ after(async () => {
 
 const form = data => Object.entries(data).reduce((f,[key,value]) => { f.set(key,value); return f }, new FormData())
 const day = (month, n) => '2095-' + String(month).padStart(2,'0') + '-' + String(n).padStart(2,'0')
-const launch = (tripId, state='open', more={}) => actions.setLaunchState(form({tripId,state,...more}))
+const revision = async tripId => (await getTrip(tripId)).updatedAt.toISOString()
+const launch = async (tripId, state='open', more={}) =>
+  actions.setLaunchState(form({tripId,state,expectedUpdatedAt:await revision(tripId),...more}))
 
 async function seedTrip(label, month, extra = {}) {
   const id = prefix + '-' + label
@@ -79,7 +82,7 @@ test('real departure publication and date edit reject a held Tioman class before
   assert.deepEqual(await getTrip(id), initial)
   const july = await seedTrip('edit',7,{status:'full',published:false})
   const original = await getTrip(july)
-  const edit = form({tripId:july,travelStart:day(6,11),travelEnd:day(6,14),priceAmount:'900',titleEn:'Losing edit'})
+  const edit = form({tripId:july,expectedUpdatedAt:original.updatedAt.toISOString(),travelStart:day(6,11),travelEnd:day(6,14),priceAmount:'900',titleEn:'Losing edit'})
   assert.equal((await actions.updateTripSettings(edit)).status,'conflict')
   assert.deepEqual(await getTrip(july),original)
 })
@@ -242,7 +245,7 @@ test('ordinary editor save preserves trip instants on unchanged departure-local 
   const originalStart = new Date(day(12,9)+'T18:00:00Z')
   const originalEnd = new Date(day(12,13)+'T20:00:00Z')
   const tripId = await seedTrip('civil-edit',12,{status:'open',travelStart:originalStart,travelEnd:originalEnd})
-  await actions.updateTripSettings(form({tripId,locationKey:'malaysia',titleEn:'Adjusted title',priceAmount:'300',
+  await actions.updateTripSettings(form({tripId,expectedUpdatedAt:await revision(tripId),locationKey:'malaysia',titleEn:'Adjusted title',priceAmount:'300',
     travelStart:day(12,10),travelEnd:day(12,14)}))
   const changed = await getTrip(tripId)
   assert.equal(changed.titleEn,'Adjusted title')
@@ -268,7 +271,7 @@ test('trip settings preview and save retain local travel facts until the locatio
     const before = await getTrip(tripId)
     assert.deepEqual(tripLocationFacts(before, country, en, zh), expected)
     const result = await actions.updateTripSettings(form({
-      tripId, locationKey: country, diveSiteEn: en, diveSiteZh: zh, titleEn: prefix + '-renamed',
+      tripId, expectedUpdatedAt: before.updatedAt.toISOString(), locationKey: country, diveSiteEn: en, diveSiteZh: zh, titleEn: prefix + '-renamed',
       priceAmount: '300', travelStart: day(3,10), travelEnd: day(3,14),
     }))
     assert.equal(result, undefined)
@@ -293,7 +296,7 @@ test('rescheduling either end can produce one departure-local day without revers
   const end = new Date(day(4,11)+'T18:00:00Z')
   for (const [edge, targetDay, retained] of [['end',day(4,10),start],['start',day(4,12),end]]) {
     const tripId = await seedTrip('one-day-'+edge,4,{travelStart:start,travelEnd:end})
-    const result = await actions.updateTripSettings(form({tripId,locationKey:'malaysia',priceAmount:'300',
+    const result = await actions.updateTripSettings(form({tripId,expectedUpdatedAt:await revision(tripId),locationKey:'malaysia',priceAmount:'300',
       travelStart:targetDay,travelEnd:targetDay}))
     assert.equal(result,undefined)
     const saved = await getTrip(tripId)

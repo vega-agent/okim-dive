@@ -278,13 +278,13 @@ export default function TiomanAdjustments({
                 </label>
                 {cause === 'diver_withdrawal' && (
                   <>
-                    <label>
+                    {diver.depositQualifiedAt && activity.courseTiersMinor ? <label>
                       {t('Remaining group rate', '其余学员价格')}
                       <select name="rate" value={rate} onChange={(e) => setRate(e.target.value as typeof rate)}>
                         <option value="keep">{t('Keep the agreed rate', '保留原定价格')}</option>
                         <option value="tier">{t('Apply the smaller group rate', '按较少人数调整价格')}</option>
                       </select>
-                    </label>
+                    </label> : <input type="hidden" name="rate" value="keep" />}
                     {diver.originalDepositMinor !== diver.depositMinor && (
                       <label>
                         {t('Agreed deposit retained (MYR)', '商定保留订金（马币）')}

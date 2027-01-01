@@ -1,4 +1,4 @@
-import { acceptBookingPolicy } from './support/accept-booking-policy.mjs'
+import { acceptBookingPolicy, acceptBookingPrivacy } from './support/accept-booking-policy.mjs'
 import { scheduledTripTest } from './support/scheduled-trip.mjs'
 import { expect } from '@playwright/test';
 import { config } from 'dotenv';
@@ -7,8 +7,8 @@ import { createHash, randomUUID } from 'node:crypto';
 
 config({ path: '.env.local' });
 const sql = neon(process.env.DATABASE_URL);
-const test = scheduledTripTest(sql);
-const BASE = process.env.OKIM_TEST_BASE_URL ?? 'http://localhost:3100';
+const test = scheduledTripTest(sql, {requireSuppressedEmail:true});
+const BASE = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3100';
 
 async function login(page, email, tripSlug) {
   const raw = randomUUID();
@@ -20,8 +20,7 @@ async function login(page, email, tripSlug) {
 }
 
 // Email-step name capture: first submit reveals the name field for new emails.
-// The stash row is the source of truth; actual Resend delivery can be quota-
-// blocked on heavy test days (delivery itself was verified live in M4).
+// These legacy checks require suppression and cannot establish delivery.
 async function sendLinkWithName(page, email, name, tripSlug) {
   await page.goto(`/book/${tripSlug}`);
   await page.locator('.checkout-login summary').click();
@@ -44,6 +43,7 @@ async function bookWithName(page, name) {
   await page.fill('#b-emergency-name', 'Emergency Contact');
   await page.fill('#b-emergency-phone', '+60 12 000 0000');
   await page.fill('#b-dob', '1990-05-15');
+  await acceptBookingPrivacy(page);
   await acceptBookingPolicy(page, { viaButton: true });
   await page.check('input[name="accept_deposits"]');
   await page.click('.booking-card button[type="submit"]');

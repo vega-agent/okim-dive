@@ -1,3 +1,4 @@
+import { currentCash } from './payment-history'
 import { createHash, randomUUID } from 'node:crypto'
 import { and, eq, sql } from 'drizzle-orm'
 import { auditLog, tiomanActivities, tiomanAllocations, tiomanReceipts, tiomanParticipants, tiomanRefunds, tiomanTransfers } from '@/db/schema'
@@ -85,6 +86,7 @@ export async function postTiomanRefund(
     .where(
       and(
         eq(tiomanAllocations.id, allocationId),
+        currentCash('tioman', tiomanTransfers.id),
         eq(tiomanAllocations.participantId, participantId),
         eq(tiomanAllocations.activityId, activityId),
       ),

@@ -11,16 +11,33 @@ import EquipmentEditor from './equipment-editor'
 import { saveDiverProfile } from '@/lib/diver-actions'
 import { diverDeclaration } from '@/lib/policy-kinds'
 import { RENTAL_NOTICE } from '@/lib/diver-equipment'
+import { profileQualifications } from '@/lib/diver-qualifications'
 
 export default function DiverProfile({ customer }: { customer: { id: string; name: string; email: string; phone: string | null; locale: 'en' | 'zh'; diverProfile: Record<string, unknown> | null } }) {
   const [notice, setNotice] = useState(''); const [pending, setPending] = useState(false)
   const t = (en: string, zh: string) => customer.locale === 'zh' ? zh : en
   const p = customer.diverProfile ?? {}
+  const qualifications = profileQualifications(p)
   return <section id="profile" className="my-profile">
     <div className="portal-card-head my-profile-head">
       <h2><img src="/assets/icons/ui-diver.webp" alt="" width={20} height={20} />{t('Diver profile', '潜水员资料')}</h2>
     </div>
-    <form onSubmit={async e => { e.preventDefault(); setPending(true); const r = await saveDiverProfile(new FormData(e.currentTarget)); setNotice(r === 'saved' ? t('Saved. Okim Dive needs to review eligibility changes for upcoming trips.', '已保存。即将出发预订的资格变更需 Okim Dive 审核。') : t('Not saved. Check your details or contact Okim Dive.', '未保存。请检查资料或联系 Okim Dive。')); setPending(false) }}>
+    <form onSubmit={async e => {
+      e.preventDefault()
+      setPending(true)
+      setNotice('')
+      const failure = t('Not saved. Check your details or contact Okim Dive.', '未保存。请检查资料或联系 Okim Dive。')
+      try {
+        const result = await saveDiverProfile(new FormData(e.currentTarget))
+        setNotice(result === 'saved' ? t('Profile saved.', '个人资料已保存。')
+          : result === 'stale' || result === 'unauthenticated'
+            ? t('Your account or profile changed. Reload the page before saving.', '账号或个人资料已更改。请刷新页面后再保存。')
+            : failure)
+      } catch { setNotice(failure) }
+      finally { setPending(false) }
+    }}>
+      <input type="hidden" name="expectedCustomerId" value={customer.id} />
+      <input type="hidden" name="expectedQualifications" value={JSON.stringify(qualifications)} />
       <section className="my-subcard">
         <header className="my-subcard-head"><h3><img src="/assets/icons/ui-contact.webp" alt="" width={20} height={20} />{t('Contact & language', '联系与语言')}</h3></header>
         <div className="my-subcard-body">
@@ -37,8 +54,8 @@ export default function DiverProfile({ customer }: { customer: { id: string; nam
         <div className="my-subcard-body">
           <p className="my-meta">{t('You provide these details. Okim Dive reviews suitability before each trip.', '自行申报；Okim Dive 会在每次行程前审核适宜性。')}</p>
           <div className="profile-grid">
-            <CertificationFields agency={String(p.agency ?? 'Not certified')} level={String(p.level ?? 'Not certified')} locale={customer.locale} />
-            <label>{t('Total logged dives (not a logbook)', '累计潜水次数（非完整日志）')}<input name="dives" type="number" min={0} max={10000} required style={{ minHeight: 44 }} defaultValue={Number(p.dives ?? 0)} /></label>
+            <CertificationFields {...qualifications} locale={customer.locale} />
+            <label>{t('Total logged dives (not a logbook)', '累计潜水次数（非完整日志）')}<input name="dives" type="number" min={0} max={10000} required style={{ minHeight: 44 }} defaultValue={qualifications.dives} /></label>
           </div>
         </div>
       </section>

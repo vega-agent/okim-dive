@@ -16,6 +16,7 @@ import { deliverTiomanClaimInvitation } from './tioman-claim-mail'
 import { ensureTiomanEntitlement, reconcilePreviousDiverEmail } from './tioman-rewards'
 import { requireInstructor } from './portal-actions'
 import { requireLinkedRosterOwner } from './tioman-roster-owner'
+import { validEmail } from './registration-invitations'
 import { IRIS_INSTRUCTOR_ID, lockInstructorCalendar, type CalendarTransaction } from './instructor-availability'
 import { InvalidTiomanCash, tiomanAccountColumns } from './tioman-finance'
 import { localCalendarDate } from './payment-schedule'
@@ -83,7 +84,7 @@ export async function commitTiomanOutcome(form: FormData) {
     const rawEmail = action === 'complete' ? form.get('participantEmail') : null
     if (rawEmail !== null && typeof rawEmail !== 'string') reject('participantEmail')
     const participantEmail = rawEmail?.trim()
-    if (participantEmail && (participantEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(participantEmail)))
+    if (participantEmail && (!validEmail(participantEmail) || participantEmail.includes(';')))
       reject('participantEmail')
     const attendanceConfirmed = form.get('attendanceConfirmed') === 'on'
     const reportConfirmed = form.get('reportConfirmed') === 'on'
@@ -169,6 +170,9 @@ export async function commitTiomanOutcome(form: FormData) {
       let documentUserId: string | null = null
       let documentSnapshot = null
       if (action === 'complete') {
+        // An empty input does not erase an existing roster contact. That address still needs confirmation.
+        if (email && (form.get('confirmedParticipantEmail') !== email.trim() ||
+            !validEmail(email.trim()) || email.includes(';'))) reject('confirmedParticipantEmail')
         const [en, zh] = kindLabels[activity.kind]
         const lines = [{ en, zh, amountMinor: student.priceMinor }]
         if (student.visitChargesMinor) {
@@ -209,11 +213,12 @@ export async function commitTiomanOutcome(form: FormData) {
           facts: documentSnapshot, contact: email, locale: form.get('documentLocale'),
         })
       }
-      if (participantEmail && participantEmail !== student.email) {
-        await tx.update(participants).set({email:participantEmail}).where(eq(participants.id,participantId))
+      if (action === 'complete' && email) {
+        const changed = email !== student.email
+        if (changed) await tx.update(participants).set({email}).where(eq(participants.id,participantId))
         await tx.insert(auditLog).values({
-          id:randomUUID(), actorUserId:actorId, action:'tioman_participant_email_corrected',
-          entity:'tioman_participant', entityId:participantId, meta:{ before:student.email, after:participantEmail },
+          id:randomUUID(), actorUserId:actorId, action:changed ? 'tioman_participant_email_corrected' : 'tioman_participant_email_confirmed',
+          entity:'tioman_participant', entityId:participantId, meta:{ before:student.email, after:email },
         })
       }
       const previousEmail = student.email?.trim().toLowerCase()

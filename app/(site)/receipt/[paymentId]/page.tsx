@@ -5,7 +5,7 @@ import { readReceipt } from '@/lib/payment-documents'
 import { paymentFacts } from '@/lib/tioman-document-format'
 import { readTiomanReceipt, readIssuedTiomanDocument } from '@/lib/tioman-documents'
 import TiomanDocumentView from '@/components/tioman-receipt-view'
-import ReceiptView from '@/components/receipt-view'
+import ReceiptView, { WithdrawnReceipt } from '@/components/receipt-view'
 
 export const dynamic = 'force-dynamic'
 export default async function ReceiptPage({ params: paramsPromise }: { params: Promise<{ paymentId: string }> }) {
@@ -16,6 +16,7 @@ export default async function ReceiptPage({ params: paramsPromise }: { params: P
   const refund = params.paymentId.startsWith('tioman-refund-')
   if (refund || /^tioman-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(params.paymentId)) {
     const receipt = refund ? null : await readTiomanReceipt(transactionDb, session.user, params.paymentId)
+    if (receipt && 'withdrawn' in receipt) return <WithdrawnReceipt />
     const document = refund ? await readIssuedTiomanDocument(transactionDb, session.user, 'refund', params.paymentId)
       : receipt && {facts: paymentFacts(receipt), kind: 'payment' as const, number: receipt.number}
     if (!document) notFound()
@@ -25,6 +26,7 @@ export default async function ReceiptPage({ params: paramsPromise }: { params: P
   }
   const receipt = await readReceipt(transactionDb, session.user, params.paymentId)
   if (!receipt) notFound()
+  if ('withdrawn' in receipt) return <WithdrawnReceipt />
   return (
     <main className="ocean-journey invoice-page">
       <section className="trips-section">

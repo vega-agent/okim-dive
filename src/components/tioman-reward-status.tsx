@@ -1,5 +1,6 @@
 'use client'
 
+import { mailGuidance, canSendMail } from './mail-guidance'
 import { useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { correctTiomanRewardEmail, flagTiomanCertification, resendTiomanClaimInvitation } from '@/lib/tioman-reward-actions'
@@ -27,17 +28,11 @@ export default function TiomanRewardStatus({
   if (!reward) return null
   if (!reward.deadline) return <p>{t('Reward rule unavailable', '尚未设置积分规则')}</p>
   const invitation = reward.invitationStatus
-  const deliveryLabel = {
-    pending: t('Pending', '待发送'),
-    sending: t('Sending', '发送中'),
-    accepted: t('Accepted by email provider', '邮件服务已接收'),
-    suppressed: t('Email suppressed', '邮件发送已关闭'),
-    failed: t('Send failed', '发送失败'),
-    uncertain: t('Delivery unconfirmed', '发送结果待确认'),
-    rate_limited: t('Send limit reached', '已达发送上限'),
-    check_email: t('Check the diver’s email', '请核对潜水员邮箱'),
-  }
-  const delivery = invitation && <p>{t('Points invitation', '积分领取邀请')} · {deliveryLabel[invitation]}
+  const canResend = !!invitation && canSendMail(invitation, true) && !!reward.invitationKey &&
+    !reward.issuedTo && !!reward.points && !diver.verificationClosed && !!diver.email && !diver.duplicateDiverEmail
+  const addressPaused = t('Email changes are paused while the invitation is sending. Reload to check its status.',
+    '邀请发送期间暂时无法更改邮箱，请刷新查看发送状态。')
+  const delivery = invitation && <p>{t('Points invitation', '积分领取邀请')} · {mailGuidance(invitation, t, canResend)}
     {reward.invitationRecipient && ' · ' + reward.invitationRecipient}</p>
   async function resend() {
     if (busy || !reward?.invitationKey) return
@@ -78,7 +73,7 @@ export default function TiomanRewardStatus({
         if (details.current) details.current.open = false
       } else {
         setError(
-          result.status === 'invalid'
+          result.status === 'sending' ? addressPaused : result.status === 'invalid'
             ? t('Check the diver’s email address.', '请核对潜水员的邮箱。')
             : t('The record changed. Review the latest details.', '记录已更新，请核对最新资料。'),
         )
@@ -103,7 +98,7 @@ export default function TiomanRewardStatus({
         {t('Malaysia time', '马来西亚时间')}
       </p>
       {delivery}
-      {invitation && !diver.verificationClosed && diver.email && !diver.duplicateDiverEmail && (
+      {canResend && (
         <button type="button" className="btn btn-secondary btn-compact" disabled={busy} onClick={resend}>
           {reward.invitationRecipient ? t('Resend points invitation', '重发积分邀请') : t('Send points invitation', '发送积分邀请')}
         </button>
@@ -118,19 +113,10 @@ export default function TiomanRewardStatus({
           )}
         </p>
       )}
-      <details ref={details}>
+      {invitation === 'sending' ? <p role="status">{addressPaused}</p> : <details ref={details}>
         <summary>{t('Update diver email', '更新潜水员邮箱')}</summary>
         <form className="booking-form portal-form tioman-form" onSubmit={save}>
-          <label>
-            {t('Diver email', '潜水员邮箱')}
-            <input
-              name="participantEmail"
-              type="email"
-              required
-              maxLength={254}
-              defaultValue={diver.email ?? ''}
-            />
-          </label>
+          <TiomanEmailCheck key={version} initial={diver.email} locale={locale} required />
           <button className="btn btn-secondary btn-compact" disabled={busy}>
             {t('Save email', '保存邮箱')}
           </button>
@@ -140,9 +126,28 @@ export default function TiomanRewardStatus({
             </p>
           )}
         </form>
-      </details>
+      </details>}
     </>
   )
+}
+
+export function TiomanEmailCheck({ initial, locale, required = false }: {
+  initial: string | null; locale: Locale; required?: boolean
+}) {
+  const [email,setEmail] = useState(initial ?? '')
+  const zh = locale === 'zh'
+  const needsAddress = required || !!initial
+  return <>
+    <label className="span-2">
+      {needsAddress ? (zh ? '潜水员邮箱' : 'Diver email') : (zh ? '潜水员邮箱（选填）' : 'Diver email (optional)')}
+      <input name="participantEmail" type="email" maxLength={254} required={needsAddress}
+        autoComplete="off" value={email} onChange={event=>setEmail(event.target.value)} />
+    </label>
+    {email.trim() && <label className="portal-consent span-2">
+      <input key={email} type="checkbox" name="confirmedParticipantEmail" required value={email.trim()} />
+      {zh ? '我已与潜水员本人核对这个邮箱。' : 'I confirmed this address directly with the diver.'}
+    </label>}
+  </>
 }
 
 export function CertificationReview({

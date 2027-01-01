@@ -11,8 +11,8 @@ import { randomUUID } from 'node:crypto';
 // expires = sentAt + 15min; the current request's row is excluded by expires.
 config({ path: '.env.local' });
 const sql = neon(process.env.DATABASE_URL);
-const test = scheduledTripTest(sql);
-const BASE = process.env.OKIM_TEST_BASE_URL ?? 'http://localhost:3100';
+const test = scheduledTripTest(sql, {requireSuppressedEmail:true});
+const BASE = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3100';
 const TTL = 15 * 60 * 1000;
 
 async function requestViaUi(page, email, tripSlug) {
@@ -52,22 +52,6 @@ test('magic-link hourly cap enforced server-side', async ({ page, tripSlug }) =>
     }
     await requestViaUi(page, email, tripSlug);
     await expect(page.locator('.form-status-error')).toContainText('Too many links requested. Try again later or contact us.', { timeout: 20_000 });
-  } finally {
-    await sql`DELETE FROM verification_tokens WHERE identifier = ${email}`;
-    await sql`DELETE FROM signup_names WHERE email = ${email}`;
-  }
-});
-
-test('fresh address still receives a magic link (real Resend send)', async ({ page, tripSlug }, testInfo) => {
-  // Email-budget (owner-approved 2026-11-21): one EN real-send canary per suite,
-  // desktop only. Booking regressions in both languages use inserted tokens.
-  test.skip(testInfo.project.name !== 'chromium-desktop', 'Real-send canary runs on desktop only (daily email budget).');
-  const email = `rl-ok-${randomUUID()}@okimdive.com`;
-  try {
-    await requestViaUi(page, email, tripSlug);
-    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible({ timeout: 20_000 });
-    const rows = await sql`SELECT count(*)::int AS n FROM verification_tokens WHERE identifier = ${email}`;
-    expect(rows[0].n).toBe(1);
   } finally {
     await sql`DELETE FROM verification_tokens WHERE identifier = ${email}`;
     await sql`DELETE FROM signup_names WHERE email = ${email}`;

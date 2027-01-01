@@ -2,6 +2,13 @@
 
 The three v1 policies in the shared Neon database are the pre-review baseline used by the protected pilot. The bilingual wording below was applied to the three v1 records by owner request before Iris’s review. The transaction checked for existing booking acceptances and archived the previous wording in the audit log.
 
+**For Iris's next review, 1 January 2027.** Check the programme activation wording in section 5 of both languages against the [local overseas points decision](../superpowers/specs/2027-01-01-overseas-points-design.md). The same earning rule will apply to new guest and member completions. Guests have one calendar month to verify. The v1 text below remains the historical baseline. No revised terms have been published.
+
+**Privacy wording for the [Brevo switch](../superpowers/specs/2027-01-01-mail-capacity-design.md).** Review the sender, destinations and tracking settings with Iris before release. When the switch is approved, publish a new privacy version covering the provider change. Keep previous acceptance records intact. Proposed sentences for “Who receives information” and “谁会收到资料” follow.
+
+- Okim uses Vercel for hosting, Neon for database storage and Brevo for email delivery.
+- Okim 使用 Vercel 托管网站、Neon 存储数据库，并通过 Brevo 发送邮件。
+
 ## Refund Policy
 
 ### English

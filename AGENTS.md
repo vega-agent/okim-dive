@@ -34,14 +34,18 @@ Never publish credentials, bank details, passwords, API keys, tokens, or connect
 
 ## External-service discipline (databases, email, all APIs) — owner rule 2026-11-22
 
-**General rule, every project — not just this one.** Hosted databases (Neon, Supabase, any provider), email senders (Resend, etc.), and third-party APIs all run on plans with rate limits, quotas, and storage caps — usually free tiers. Treat every external call as a budgeted resource. Testing must be done properly and as required, never by blasting massive test traffic at a live service.
+**General rule, every project — not just this one.** Hosted databases (Neon, Supabase, any provider), email senders (Brevo, etc.), and third-party APIs all run on plans with rate limits, quotas, and storage caps — usually free tiers. Treat every external call as a budgeted resource. Testing must be done properly and as required, never by blasting massive test traffic at a live service.
 
 - **Test surgically.** Make only the requests a test needs to prove its claim. No mass fixture floods, no retry storms, no polling loops, no brute-force re-runs against live services. One well-designed assertion beats ten blind attempts.
-- **Default to zero live side effects in tests:** stub or skip external sends where possible; use provider-rejected recipient domains for email fixtures; insert auth tokens directly instead of requesting real sign-in emails; delete every fixture you create — storage caps are real.
+- **Default to zero live side effects in tests:** stub or skip external sends where possible; use synthetic addresses with outbound mail blocked; insert auth tokens directly instead of requesting real sign-in emails; delete every fixture you create — storage caps are real.
 - **Know the plan's limits before any heavy run** (daily quota, rate limit, storage). Check usage/send logs before and after. When a limit is hit, stop and report — never retry-loop through it.
 - **Minimize DB traffic:** batch reads instead of per-row loops, no speculative writes, no unnecessary schema pushes or migrations.
 - **Real side effects** (live emails, paid API calls, production writes) **only when explicitly required and owner-approved.**
 
-Current plan facts for this repo (verified): Resend free = 100 emails/day, resets UTC midnight (08:00 local); `@example.com` is API-rejected (free) but `@example.invalid` is ACCEPTED → queues → bounces → COUNTS against quota (two specs burned ~54 sends per run this way, 2026-11-22). Neon free ≈ 0.5 GB, no FK cascades — purge fixtures in dependency order inside one transaction; never accept `db:push` truncate prompts. Okim test budget: token-insert sign-in, zero real sends except the 2 owner-approved desktop canaries per full suite; full suite only in a quiet window with Jeff's go-ahead, one runner at a time. This Resend key is Okim Dive's only — other projects (e.g. FJ SafeSpace) must not share it.
+**Okim mail decision, 1 January 2027.** Brevo is dedicated to Okim Dive. Resend is reserved for other projects. Keep keys separate. Never use a legacy Okim credential in a different project. The [Brevo Free allowance](https://help.brevo.com/hc/en-us/articles/208580669-FAQs-What-are-the-limits-of-the-Free-plan) is 300 sends per day and excess transactional mail can queue. Confirm the actual account and available credits before approved live testing.
+
+Okim tests use token-insert sign-in and zero real sends. Mock the provider or verify local suppression. Never rely on the recipient domain to prevent delivery. The old two-desktop-canary approval applied to the previous provider only. Real sends require separate approval. Run the full suite only in a quiet window with Jeff's go-ahead, one runner at a time.
+
+Neon free ≈ 0.5 GB, no FK cascades. Purge fixtures in dependency order inside one transaction. Never accept `db:push` truncate prompts.
 
 See `CLAUDE.md` for the concise implementation and handoff checklist. `CLAUDE.md` is retained as a compatibility filename; these rules apply equally to Vega, Claude, Codex, and other agents.

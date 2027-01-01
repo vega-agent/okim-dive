@@ -19,6 +19,7 @@ export async function readTiomanRosterPrice(tx: CalendarTransaction, activity: A
       netReceivedMinor: tiomanAccountColumns.netReceivedMinor,
       depositQualified: sql<boolean>`${tiomanParticipants.depositQualifiedAt} IS NOT NULL`,
       settledOnce: tiomanParticipants.settledOnce,
+      attendanceState: tiomanParticipants.attendanceState,
       active: sql<boolean>`${tiomanParties.holdStatus} <> 'released' AND ${tiomanParticipants.deliveryState} IN ('active','reschedule_required')`,
     })
     .from(tiomanParticipants)
